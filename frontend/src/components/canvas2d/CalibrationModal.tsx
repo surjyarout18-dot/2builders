@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Scale, X } from 'lucide-react';
+import { AnimatedModal } from '../ui/AnimatedModal';
 import { useFloorPlanStore } from '../../store/useFloorPlanStore';
 
 interface CalibrationModalProps {
@@ -17,8 +18,6 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
   const [currentSpan, setCurrentSpan] = useState<string>(measuredMeters > 0 ? measuredMeters.toFixed(2) : '4.00');
   const [targetSpan, setTargetSpan] = useState<string>('4.00');
 
-  if (!isOpen) return null;
-
   const handleApply = (e: React.FormEvent) => {
     e.preventDefault();
     const cur = parseFloat(currentSpan);
@@ -31,8 +30,8 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-      <div className="w-full max-w-md rounded-2xl border border-[#1F2942] bg-[#111726] p-6 shadow-2xl">
+    <AnimatedModal isOpen={isOpen} onClose={onClose} maxWidthClass="max-w-md">
+      <div className="w-full rounded-2xl border border-[#1F2942] bg-[#111726] p-6 shadow-2xl">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2 text-[#00F0FF]">
             <Scale className="h-5 w-5" />
@@ -87,6 +86,6 @@ export const CalibrationModal: React.FC<CalibrationModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </AnimatedModal>
   );
 };

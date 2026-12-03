@@ -1,5 +1,6 @@
 import React from 'react';
 import { Armchair, Bath, Bed, Briefcase, MousePointerClick, Sparkles, Trees, Utensils, X } from 'lucide-react';
+import { AnimatedModal } from '../ui/AnimatedModal';
 import { PendingFurnitureSpec, useFloorPlanStore } from '../../store/useFloorPlanStore';
 
 const CATALOG_ITEMS: (PendingFurnitureSpec & { icon: React.ComponentType<{ className?: string }> })[] = [
@@ -19,7 +20,6 @@ const CATALOG_ITEMS: (PendingFurnitureSpec & { icon: React.ComponentType<{ class
 
 export const FurnitureCatalog: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
   const { model, activeFloorIndex, selectedEntity, setPendingFurniture, autoFurnishRoom } = useFloorPlanStore();
-  if (!isOpen) return null;
 
   const floor = model.floors[activeFloorIndex] || model.floors[0];
   const selectedRoom =
@@ -39,8 +39,8 @@ export const FurnitureCatalog: React.FC<{ isOpen: boolean; onClose: () => void }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col rounded-2xl border border-[#1F2942] bg-[#111726] shadow-2xl overflow-hidden">
+    <AnimatedModal isOpen={isOpen} onClose={onClose} maxWidthClass="max-w-2xl">
+      <div className="flex max-h-[88vh] w-full flex-col rounded-2xl border border-[#1F2942] bg-[#111726] shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between border-b border-[#1F2942] px-5 py-4 bg-[#0A0D14]">
           <div>
             <h2 className="text-base font-bold text-[#F1F5F9]">Room Furniture Placement</h2>
@@ -94,6 +94,6 @@ export const FurnitureCatalog: React.FC<{ isOpen: boolean; onClose: () => void }
           })}
         </div>
       </div>
-    </div>
+    </AnimatedModal>
   );
 };

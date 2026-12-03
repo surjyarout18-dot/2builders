@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import gsap from 'gsap';
+import { motion } from 'framer-motion';
 import {
   ArrowRight,
   Box,
@@ -7,7 +9,6 @@ import {
   CheckCircle2,
   Compass,
   FileImage,
-  Layers,
   Moon,
   ShieldCheck,
   Sparkles,
@@ -25,6 +26,35 @@ export const LandingPage: React.FC<{ onOpenHousePlans: () => void }> = ({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isConverting, setIsConverting] = useState<boolean>(false);
   const [stepLabel, setStepLabel] = useState<string>('');
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const ctx = gsap.context(() => {
+      gsap.from('.hero-stagger', {
+        y: 26,
+        opacity: 0,
+        duration: 0.75,
+        stagger: 0.09,
+        ease: 'power3.out',
+      });
+      gsap.from('.hero-preview-box', {
+        scale: 0.96,
+        opacity: 0,
+        duration: 0.85,
+        delay: 0.15,
+        ease: 'power3.out',
+      });
+      gsap.from('.feat-card', {
+        y: 20,
+        opacity: 0,
+        duration: 0.65,
+        stagger: 0.08,
+        delay: 0.35,
+        ease: 'power2.out',
+      });
+    }, rootRef);
+    return () => ctx.revert();
+  }, []);
 
   const handleFilePick = (file: File) => {
     setSelectedFile(file);
@@ -50,54 +80,54 @@ export const LandingPage: React.FC<{ onOpenHousePlans: () => void }> = ({
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#070A11] text-[#F1F5F9] overflow-y-auto">
-      {/* Responsive Header */}
+    <div ref={rootRef} className="min-h-screen w-full bg-[#070A11] text-[#F1F5F9] overflow-y-auto">
       <header className="sticky top-0 z-30 flex h-14 sm:h-16 items-center justify-between border-b border-[#1F2942] bg-[#070A11]/90 px-4 sm:px-6 backdrop-blur-xl">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl bg-[#00F0FF]/15 text-[#00F0FF] ring-1 ring-[#00F0FF]/40">
             <Boxes className="h-4 w-4 sm:h-5 sm:w-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-base sm:text-lg font-black tracking-tight text-white">
-                2<span className="text-[#00F0FF]">builders</span>
-              </span>
-              <span className="hidden sm:inline-block rounded-full border border-[#10B981]/30 bg-[#10B981]/15 px-2 py-0.5 text-[10px] font-bold text-[#10B981]">
-                2D Plan → 3D House
-              </span>
-            </div>
+          <div className="flex items-center gap-2">
+            <span className="text-base sm:text-lg font-black tracking-tight text-white">
+              2<span className="text-[#00F0FF]">builders</span>
+            </span>
+            <span className="hidden sm:inline-block rounded-full border border-[#10B981]/30 bg-[#10B981]/15 px-2 py-0.5 text-[10px] font-bold text-[#10B981]">
+              2D Plan → 3D House
+            </span>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <button
+          <motion.button
+            whileHover={{ scale: 1.03 }}
+            whileTap={{ scale: 0.96 }}
             onClick={onOpenHousePlans}
             className="flex items-center gap-1.5 rounded-xl border border-[#1F2942] bg-[#111726] px-2.5 sm:px-3.5 py-2 text-xs font-semibold text-[#CBD5E1] hover:border-[#00F0FF] hover:text-[#00F0FF]"
           >
             <Building2 className="h-3.5 w-3.5 text-[#00F0FF]" />
             <span className="hidden sm:inline">3BHK / 4BHK / 5BHK &amp; Villas</span>
             <span className="sm:hidden">Plans</span>
-          </button>
-          <button
+          </motion.button>
+          <motion.button
+            whileHover={{ scale: 1.03 }}
+            whileTap={{ scale: 0.96 }}
             onClick={() => setCurrentPage('studio')}
             className="flex items-center gap-1.5 rounded-xl bg-[#00F0FF] px-3 sm:px-4 py-2 text-xs font-bold text-[#070A14] hover:bg-[#00D1DF]"
           >
             <span>Open Studio</span>
             <ArrowRight className="h-3.5 w-3.5" />
-          </button>
+          </motion.button>
         </div>
       </header>
 
-      {/* Main Hero */}
       <main className="mx-auto max-w-7xl px-4 sm:px-6 py-6 sm:py-10 space-y-8 sm:space-y-12">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-center">
           <div className="lg:col-span-6 space-y-4 sm:space-y-5">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#00F0FF]/30 bg-[#00F0FF]/10 px-3 py-1 font-mono text-[10px] sm:text-[11px] font-semibold text-[#00F0FF]">
+            <div className="hero-stagger inline-flex items-center gap-2 rounded-full border border-[#00F0FF]/30 bg-[#00F0FF]/10 px-3 py-1 font-mono text-[10px] sm:text-[11px] font-semibold text-[#00F0FF]">
               <Moon className="h-3.5 w-3.5" />
               <span>FT SCALE · FLAT ROOF · NIGHT SKY &amp; ROOM LIGHTS</span>
             </div>
 
-            <h1 className="text-3xl sm:text-5xl font-black tracking-tight leading-tight text-white">
+            <h1 className="hero-stagger text-3xl sm:text-5xl font-black tracking-tight leading-tight text-white">
               Turn Any{' '}
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#00F0FF] to-[#38BDF8]">
                 2D Floor Plan
@@ -105,12 +135,11 @@ export const LandingPage: React.FC<{ onOpenHousePlans: () => void }> = ({
               into a Realistic 3D House Model.
             </h1>
 
-            <p className="text-sm sm:text-base text-[#94A3B8] leading-relaxed">
+            <p className="hero-stagger text-sm sm:text-base text-[#94A3B8] leading-relaxed">
               Upload a floor plan image, draw in 2D (in feet or meters), or pick a ready-to-walk 3BHK, 4BHK, 5BHK, or Luxury Villa. Includes starry night sky with moon, per-room light switches, flat roof, doorway walkthrough, and mobile touch controls.
             </p>
 
-            {/* Upload Card + Quick 3BHK/4BHK/5BHK/Villa Pickers */}
-            <div className="rounded-2xl border border-[#1F2942] bg-[#0D1322] p-4 sm:p-5 shadow-2xl space-y-3">
+            <div className="hero-stagger rounded-2xl border border-[#1F2942] bg-[#0D1322] p-4 sm:p-5 shadow-2xl space-y-3">
               <div className="flex items-center justify-between text-xs">
                 <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-[#CBD5E1]">
                   <UploadCloud className="h-4 w-4 text-[#00F0FF]" />
@@ -142,7 +171,9 @@ export const LandingPage: React.FC<{ onOpenHousePlans: () => void }> = ({
               </label>
 
               {selectedFile ? (
-                <button
+                <motion.button
+                  whileHover={{ scale: 1.01 }}
+                  whileTap={{ scale: 0.98 }}
                   id="btn-convert-plan"
                   disabled={isConverting}
                   onClick={handleConvertPlan}
@@ -150,39 +181,31 @@ export const LandingPage: React.FC<{ onOpenHousePlans: () => void }> = ({
                 >
                   <Sparkles className="h-4 w-4" />
                   <span>{isConverting ? stepLabel : 'Convert Floor Plan to 3D House'}</span>
-                </button>
+                </motion.button>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-                  <button
-                    onClick={() => { loadSamplePlan('3bhk'); setCurrentPage('studio'); }}
-                    className="rounded-lg border border-[#1F2942] bg-[#111726] py-2 text-xs font-semibold text-[#CBD5E1] hover:border-[#00F0FF] hover:text-[#00F0FF]"
-                  >
-                    3BHK Home
-                  </button>
-                  <button
-                    onClick={() => { loadSamplePlan('4bhk'); setCurrentPage('studio'); }}
-                    className="rounded-lg border border-[#1F2942] bg-[#111726] py-2 text-xs font-semibold text-[#CBD5E1] hover:border-[#00F0FF] hover:text-[#00F0FF]"
-                  >
-                    4BHK Home
-                  </button>
-                  <button
-                    onClick={() => { loadSamplePlan('5bhk'); setCurrentPage('studio'); }}
-                    className="rounded-lg border border-[#1F2942] bg-[#111726] py-2 text-xs font-semibold text-[#CBD5E1] hover:border-[#00F0FF] hover:text-[#00F0FF]"
-                  >
-                    5BHK (2F)
-                  </button>
-                  <button
-                    onClick={() => { loadSamplePlan('villa_courtyard'); setCurrentPage('studio'); }}
-                    className="rounded-lg border border-[#1F2942] bg-[#111726] py-2 text-xs font-semibold text-[#CBD5E1] hover:border-[#00F0FF] hover:text-[#00F0FF]"
-                  >
-                    Luxury Villa
-                  </button>
+                  {[
+                    { id: '3bhk' as const, label: '3BHK Home' },
+                    { id: '4bhk' as const, label: '4BHK Home' },
+                    { id: '5bhk' as const, label: '5BHK (2F)' },
+                    { id: 'villa_courtyard' as const, label: 'Luxury Villa' },
+                  ].map((item) => (
+                    <motion.button
+                      key={item.id}
+                      whileHover={{ y: -2, borderColor: '#00F0FF' }}
+                      whileTap={{ scale: 0.96 }}
+                      onClick={() => { loadSamplePlan(item.id); setCurrentPage('studio'); }}
+                      className="rounded-lg border border-[#1F2942] bg-[#111726] py-2 text-xs font-semibold text-[#CBD5E1] hover:text-[#00F0FF] transition-colors"
+                    >
+                      {item.label}
+                    </motion.button>
+                  ))}
                 </div>
               )}
             </div>
           </div>
 
-          <div className="lg:col-span-6">
+          <div className="hero-preview-box lg:col-span-6">
             <Hero3DPreview />
           </div>
         </div>
@@ -212,13 +235,17 @@ export const LandingPage: React.FC<{ onOpenHousePlans: () => void }> = ({
           ].map((feat) => {
             const Icon = feat.icon;
             return (
-              <div key={feat.title} className="rounded-2xl border border-[#1F2942] bg-[#0D1322] p-4 sm:p-5 space-y-2">
+              <motion.div
+                whileHover={{ y: -4 }}
+                key={feat.title}
+                className="feat-card rounded-2xl border border-[#1F2942] bg-[#0D1322] p-4 sm:p-5 space-y-2 transition-colors hover:border-[#00F0FF]/50"
+              >
                 <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#00F0FF]/10 text-[#00F0FF]">
                   <Icon className="h-4 w-4" />
                 </div>
                 <h3 className="text-sm font-bold text-white">{feat.title}</h3>
                 <p className="text-xs text-[#94A3B8] leading-relaxed">{feat.desc}</p>
-              </div>
+              </motion.div>
             );
           })}
         </section>

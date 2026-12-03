@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Armchair,
   Box,
@@ -163,46 +164,54 @@ export const Navbar: React.FC<NavbarProps> = ({
         </button>
       </div>
 
-      {mobileMenuOpen && (
-        <div className="absolute right-2 top-14 z-50 w-56 rounded-2xl border border-[#1F2942] bg-[#0B101D]/98 p-2 shadow-2xl backdrop-blur-xl lg:hidden space-y-1">
-          <button
-            onClick={() => { setMobileMenuOpen(false); onOpenHousePlans(); }}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-[#00F0FF] hover:bg-[#161F33]"
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: -10, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.96 }}
+            transition={{ type: 'spring', damping: 24, stiffness: 340 }}
+            className="absolute right-2 top-14 z-50 w-56 rounded-2xl border border-[#1F2942] bg-[#0B101D]/98 p-2 shadow-2xl backdrop-blur-xl lg:hidden space-y-1"
           >
-            <Building2 className="h-4 w-4" /> 3/4/5BHK &amp; Villas
-          </button>
-          <button
-            onClick={() => { setMobileMenuOpen(false); onOpenUpload(); }}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white hover:bg-[#161F33]"
-          >
-            <UploadCloud className="h-4 w-4 text-[#00F0FF]" /> Upload 2D Floor Plan
-          </button>
-          <button
-            onClick={() => { setMobileMenuOpen(false); onOpenFurniture(); }}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white hover:bg-[#161F33]"
-          >
-            <Armchair className="h-4 w-4" /> Place Furniture
-          </button>
-          <button
-            onClick={() => { setMobileMenuOpen(false); onOpenSchedule(); }}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white hover:bg-[#161F33]"
-          >
-            <FileSpreadsheet className="h-4 w-4" /> Schedule &amp; Areas
-          </button>
-          <button
-            onClick={() => { setMobileMenuOpen(false); onOpenExport(); }}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-[#10B981] hover:bg-[#161F33]"
-          >
-            <Download className="h-4 w-4" /> Export (GLB / OBJ / PDF)
-          </button>
-          <button
-            onClick={() => { setMobileMenuOpen(false); setCurrentPage('landing'); }}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs text-[#94A3B8] hover:bg-[#161F33]"
-          >
-            <Home className="h-4 w-4" /> Back to Home
-          </button>
-        </div>
-      )}
+            <button
+              onClick={() => { setMobileMenuOpen(false); onOpenHousePlans(); }}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-[#00F0FF] hover:bg-[#161F33]"
+            >
+              <Building2 className="h-4 w-4" /> 3/4/5BHK &amp; Villas
+            </button>
+            <button
+              onClick={() => { setMobileMenuOpen(false); onOpenUpload(); }}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white hover:bg-[#161F33]"
+            >
+              <UploadCloud className="h-4 w-4 text-[#00F0FF]" /> Upload 2D Floor Plan
+            </button>
+            <button
+              onClick={() => { setMobileMenuOpen(false); onOpenFurniture(); }}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white hover:bg-[#161F33]"
+            >
+              <Armchair className="h-4 w-4" /> Place Furniture
+            </button>
+            <button
+              onClick={() => { setMobileMenuOpen(false); onOpenSchedule(); }}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white hover:bg-[#161F33]"
+            >
+              <FileSpreadsheet className="h-4 w-4" /> Schedule &amp; Areas
+            </button>
+            <button
+              onClick={() => { setMobileMenuOpen(false); onOpenExport(); }}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-[#10B981] hover:bg-[#161F33]"
+            >
+              <Download className="h-4 w-4" /> Export (GLB / OBJ / PDF)
+            </button>
+            <button
+              onClick={() => { setMobileMenuOpen(false); setCurrentPage('landing'); }}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs text-[#94A3B8] hover:bg-[#161F33]"
+            >
+              <Home className="h-4 w-4" /> Back to Home
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </header>
   );
 };

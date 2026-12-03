@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Navbar } from './components/navbar/Navbar';
 import { Canvas2D } from './components/canvas2d/Canvas2D';
 import { BuildingScene } from './components/viewer3d/BuildingScene';
@@ -99,49 +100,65 @@ export default function App() {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0A0D14] text-[#F1F5F9] font-sans antialiased">
-      {currentPage === 'landing' ? (
-        <div className="h-full w-full overflow-y-auto">
-          <LandingPage onOpenHousePlans={() => setIsHousePlansOpen(true)} />
-        </div>
-      ) : (
-        <>
-          <Navbar
-            onOpenUpload={() => setIsUploadOpen(true)}
-            onOpenHousePlans={() => setIsHousePlansOpen(true)}
-            onOpenFurniture={() => setIsFurnitureOpen(true)}
-            onOpenSchedule={() => setIsScheduleOpen(true)}
-            onOpenExport={() => setIsExportOpen(true)}
-          />
+      <AnimatePresence mode="wait">
+        {currentPage === 'landing' ? (
+          <motion.div
+            key="landing-view"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.25 }}
+            className="h-full w-full overflow-y-auto"
+          >
+            <LandingPage onOpenHousePlans={() => setIsHousePlansOpen(true)} />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="studio-view"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.28, ease: 'easeOut' }}
+            className="flex h-full w-full flex-col overflow-hidden"
+          >
+            <Navbar
+              onOpenUpload={() => setIsUploadOpen(true)}
+              onOpenHousePlans={() => setIsHousePlansOpen(true)}
+              onOpenFurniture={() => setIsFurnitureOpen(true)}
+              onOpenSchedule={() => setIsScheduleOpen(true)}
+              onOpenExport={() => setIsExportOpen(true)}
+            />
 
-          <main className="relative flex flex-1 flex-col md:flex-row overflow-hidden">
-            {viewMode === 'split' && (
-              <>
-                <div className="relative h-1/2 w-full md:h-full md:w-1/2 border-b md:border-b-0 md:border-r border-[#1F2942]">
+            <main className="relative flex flex-1 flex-col md:flex-row overflow-hidden">
+              {viewMode === 'split' && (
+                <>
+                  <div className="relative h-1/2 w-full md:h-full md:w-1/2 border-b md:border-b-0 md:border-r border-[#1F2942]">
+                    <Canvas2D />
+                  </div>
+                  <div className="relative h-1/2 w-full md:h-full md:w-1/2">
+                    <BuildingScene />
+                  </div>
+                </>
+              )}
+
+              {viewMode === '2d' && (
+                <div className="relative h-full w-full">
                   <Canvas2D />
                 </div>
-                <div className="relative h-1/2 w-full md:h-full md:w-1/2">
+              )}
+
+              {(viewMode === '3d' || viewMode === 'walkthrough') && (
+                <div className="relative h-full w-full">
                   <BuildingScene />
                 </div>
-              </>
-            )}
+              )}
 
-            {viewMode === '2d' && (
-              <div className="relative h-full w-full">
-                <Canvas2D />
-              </div>
-            )}
-
-            {(viewMode === '3d' || viewMode === 'walkthrough') && (
-              <div className="relative h-full w-full">
-                <BuildingScene />
-              </div>
-            )}
-
-            <FloorLevelBar />
-            <PropertiesPanel onOpenFurniture={() => setIsFurnitureOpen(true)} />
-          </main>
-        </>
-      )}
+              <FloorLevelBar />
+              <PropertiesPanel onOpenFurniture={() => setIsFurnitureOpen(true)} />
+            </main>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <UploadPlanModal isOpen={isUploadOpen} onClose={() => setIsUploadOpen(false)} />
       <HousePlansModal isOpen={isHousePlansOpen} onClose={() => setIsHousePlansOpen(false)} />

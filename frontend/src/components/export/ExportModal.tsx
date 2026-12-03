@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Box, Download, FileCode, FileText, Layers, X } from 'lucide-react';
+import { AnimatedModal } from '../ui/AnimatedModal';
 import { useFloorPlanStore } from '../../store/useFloorPlanStore';
 import {
   exportAutoCadDxf,
@@ -14,8 +15,6 @@ export const ExportModal: React.FC<{ isOpen: boolean; onClose: () => void }> = (
   const { model, activeFloorIndex } = useFloorPlanStore();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  if (!isOpen) return null;
 
   const run = async (id: string, fn: () => Promise<void> | void) => {
     setBusy(id);
@@ -39,8 +38,8 @@ export const ExportModal: React.FC<{ isOpen: boolean; onClose: () => void }> = (
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-      <div className="w-full max-w-xl rounded-2xl border border-[#1F2942] bg-[#111726] shadow-2xl overflow-hidden">
+    <AnimatedModal isOpen={isOpen} onClose={onClose} maxWidthClass="max-w-xl">
+      <div className="w-full rounded-2xl border border-[#1F2942] bg-[#111726] shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between border-b border-[#1F2942] bg-[#0A0D14] px-6 py-4">
           <div className="flex items-center gap-2.5">
             <Download className="h-5 w-5 text-[#00F0FF]" />
@@ -81,6 +80,6 @@ export const ExportModal: React.FC<{ isOpen: boolean; onClose: () => void }> = (
           </div>
         )}
       </div>
-    </div>
+    </AnimatedModal>
   );
 };

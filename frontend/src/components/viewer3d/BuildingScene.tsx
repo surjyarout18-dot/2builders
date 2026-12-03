@@ -2,6 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
+import gsap from 'gsap';
+import { AnimatePresence, motion } from 'framer-motion';
 import { RotateCw, X } from 'lucide-react';
 import { useFloorPlanStore } from '../../store/useFloorPlanStore';
 import { ParametricWallMesh } from './ParametricWallMesh';
@@ -19,10 +21,38 @@ import { WalkthroughMinimap } from './WalkthroughMinimap';
 import { HomeRobotAvatar } from './HomeRobotAvatar';
 import { ParametricFurnitureMesh } from '../furniture/ParametricFurnitureMesh';
 
-const CameraFlyController: React.FC<{ controlsRef: React.MutableRefObject<any>; projectId: string }> = ({
-  controlsRef,
-  projectId,
-}) => {
+function gsapFlyCamera(
+  camera: THREE.Camera,
+  controls: any,
+  pos: { x: number; y: number; z: number },
+  target: { x: number; y: number; z: number },
+  duration = 0.85
+) {
+  gsap.killTweensOf(camera.position);
+  gsap.killTweensOf(controls.target);
+
+  gsap.to(camera.position, {
+    x: pos.x,
+    y: pos.y,
+    z: pos.z,
+    duration,
+    ease: 'power3.out',
+  });
+  gsap.to(controls.target, {
+    x: target.x,
+    y: target.y,
+    z: target.z,
+    duration,
+    ease: 'power3.out',
+    onUpdate: () => controls.update(),
+  });
+}
+
+const CameraFlyController: React.FC<{
+  controlsRef: React.MutableRefObject<any>;
+  projectId: string;
+  cameraPresetReq: { view: 'top' | 'iso' | 'front'; seq: number } | null;
+}> = ({ controlsRef, projectId, cameraPresetReq }) => {
   const { camera } = useThree();
   const { cameraTarget, clearCameraTarget, model, activeFloorIndex } = useFloorPlanStore();
 
@@ -40,16 +70,48 @@ const CameraFlyController: React.FC<{ controlsRef: React.MutableRefObject<any>; 
     const cz = (minZ + maxZ) / 2;
     const span = Math.max(8, maxX - minX, maxZ - minZ);
 
-    camera.position.set(cx + span * 0.78, fl.elevation + span * 0.72, cz + span * 0.85);
-    controlsRef.current.target.set(cx, fl.elevation + 0.4, cz);
-    controlsRef.current.update();
+    gsapFlyCamera(
+      camera,
+      controlsRef.current,
+      { x: cx + span * 0.78, y: fl.elevation + span * 0.72, z: cz + span * 0.85 },
+      { x: cx, y: fl.elevation + 0.4, z: cz },
+      0.95
+    );
   }, [projectId]);
 
   useEffect(() => {
+    if (!cameraPresetReq || !controlsRef.current) return;
+    const fl = model.floors[activeFloorIndex] || model.floors[0];
+    if (!fl) return;
+    const pts = fl.walls.flatMap((w) => [w.start, w.end]);
+    const minX = pts.length ? Math.min(...pts.map((p) => p.x)) : 0;
+    const maxX = pts.length ? Math.max(...pts.map((p) => p.x)) : 10;
+    const minZ = pts.length ? Math.min(...pts.map((p) => p.z)) : 0;
+    const maxZ = pts.length ? Math.max(...pts.map((p) => p.z)) : 8;
+    const cx = (minX + maxX) / 2;
+    const cz = (minZ + maxZ) / 2;
+    const span = Math.max(8, maxX - minX, maxZ - minZ);
+
+    const target = { x: cx, y: fl.elevation + 0.4, z: cz };
+    const pos =
+      cameraPresetReq.view === 'top'
+        ? { x: cx, y: fl.elevation + span * 1.4, z: cz + 0.01 }
+        : cameraPresetReq.view === 'front'
+        ? { x: cx, y: fl.elevation + span * 0.35, z: cz + span * 1.25 }
+        : { x: cx + span * 0.78, y: fl.elevation + span * 0.72, z: cz + span * 0.85 };
+
+    gsapFlyCamera(camera, controlsRef.current, pos, target, 0.75);
+  }, [cameraPresetReq]);
+
+  useEffect(() => {
     if (!cameraTarget || !controlsRef.current) return;
-    camera.position.set(cameraTarget.posX, cameraTarget.posY, cameraTarget.posZ);
-    controlsRef.current.target.set(cameraTarget.x, cameraTarget.y, cameraTarget.z);
-    controlsRef.current.update();
+    gsapFlyCamera(
+      camera,
+      controlsRef.current,
+      { x: cameraTarget.posX, y: cameraTarget.posY, z: cameraTarget.posZ },
+      { x: cameraTarget.x, y: cameraTarget.y, z: cameraTarget.z },
+      0.85
+    );
     clearCameraTarget();
   }, [cameraTarget, camera, controlsRef, clearCameraTarget]);
 
@@ -74,58 +136,46 @@ export const BuildingScene: React.FC = () => {
   } = useFloorPlanStore();
 
   const controlsRef = useRef<any>(null);
+  const [cameraPresetReq, setCameraPresetReq] = React.useState<{
+    view: 'top' | 'iso' | 'front';
+    seq: number;
+  } | null>(null);
+
   const activeFloor = model.floors[activeFloorIndex] || model.floors[0];
   const visibleFloors = showAllFloors ? model.floors : activeFloor ? [activeFloor] : [];
   const topFloor = visibleFloors[visibleFloors.length - 1];
 
   const handleSetCameraView = (view: 'top' | 'iso' | 'front') => {
-    if (!controlsRef.current || !activeFloor) return;
-    const controls = controlsRef.current;
-    const pts = activeFloor.walls.flatMap((w) => [w.start, w.end]);
-    const minX = pts.length ? Math.min(...pts.map((p) => p.x)) : 0;
-    const maxX = pts.length ? Math.max(...pts.map((p) => p.x)) : 10;
-    const minZ = pts.length ? Math.min(...pts.map((p) => p.z)) : 0;
-    const maxZ = pts.length ? Math.max(...pts.map((p) => p.z)) : 8;
-    const cx = (minX + maxX) / 2;
-    const cz = (minZ + maxZ) / 2;
-    const span = Math.max(8, maxX - minX, maxZ - minZ);
-
-    controls.target.set(cx, activeFloor.elevation + 0.4, cz);
-    if (view === 'top') {
-      controls.object.position.set(cx, activeFloor.elevation + span * 1.4, cz + 0.01);
-    } else if (view === 'front') {
-      controls.object.position.set(cx, activeFloor.elevation + span * 0.35, cz + span * 1.25);
-    } else {
-      controls.object.position.set(cx + span * 0.78, activeFloor.elevation + span * 0.72, cz + span * 0.85);
-    }
-    controls.update();
+    setCameraPresetReq((prev) => ({ view, seq: (prev?.seq || 0) + 1 }));
   };
 
   return (
-    <div className="relative h-full w-full select-none overflow-hidden bg-[#E2E8F0]">
+    <div className="relative h-full w-full select-none overflow-hidden bg-[#040711]">
       <ViewerControls onSetCameraView={handleSetCameraView} />
 
-      {/* Pending Furniture Placement Banner */}
-      {pendingFurniture && (
-        <div className="absolute left-4 top-4 z-30 flex items-center gap-2 rounded-xl border border-[#00F0FF]/50 bg-[#070A14]/92 px-3.5 py-2 text-xs text-[#F1F5F9] shadow-2xl backdrop-blur-xl">
-          <span>
-            Tap any room floor to place <strong className="text-[#00F0FF]">{pendingFurniture.name}</strong>
-          </span>
-          <button
-            onClick={rotatePendingFurniture}
-            className="flex items-center gap-1 rounded-lg bg-[#161F33] px-2 py-1 text-[11px] font-semibold text-[#00F0FF] hover:bg-[#1F2942]"
+      <AnimatePresence>
+        {pendingFurniture && (
+          <motion.div
+            initial={{ opacity: 0, y: -12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            className="absolute left-3 top-14 sm:top-4 z-30 flex items-center gap-2 rounded-xl border border-[#00F0FF]/50 bg-[#070A14]/92 px-3 py-1.5 text-xs text-[#F1F5F9] shadow-2xl backdrop-blur-xl"
           >
-            <RotateCw className="h-3 w-3" />
-            <span>Rotate</span>
-          </button>
-          <button
-            onClick={() => setPendingFurniture(null)}
-            className="rounded-lg p-1 text-[#94A3B8] hover:bg-[#1F2942] hover:text-white"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
+            <span>
+              Tap room to place <strong className="text-[#00F0FF]">{pendingFurniture.name}</strong>
+            </span>
+            <button
+              onClick={rotatePendingFurniture}
+              className="flex items-center gap-1 rounded-lg bg-[#161F33] px-2 py-1 text-[11px] font-semibold text-[#00F0FF]"
+            >
+              <RotateCw className="h-3 w-3" /> Rotate
+            </button>
+            <button onClick={() => setPendingFurniture(null)} className="rounded-lg p-1 text-[#94A3B8] hover:text-white">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <Canvas
         shadows
@@ -146,7 +196,11 @@ export const BuildingScene: React.FC = () => {
               maxDistance={90}
               maxPolarAngle={Math.PI / 2 - 0.03}
             />
-            <CameraFlyController controlsRef={controlsRef} projectId={model.project_id} />
+            <CameraFlyController
+              controlsRef={controlsRef}
+              projectId={model.project_id}
+              cameraPresetReq={cameraPresetReq}
+            />
           </>
         ) : (
           activeFloor && (
@@ -206,10 +260,8 @@ export const BuildingScene: React.FC = () => {
           );
         })}
 
-        {/* Animated Human-Robo Companion walking through doorways */}
         {activeFloor && <HomeRobotAvatar elevation={activeFloor.elevation} />}
 
-        {/* Tap-to-Navigate Destination Beacon */}
         {tapMarker && activeFloor && (
           <mesh position={[tapMarker.x, activeFloor.elevation + 0.03, tapMarker.z]} rotation={[-Math.PI / 2, 0, 0]}>
             <ringGeometry args={[0.18, 0.28, 32]} />
@@ -221,7 +273,11 @@ export const BuildingScene: React.FC = () => {
       </Canvas>
 
       {activeFloor && activeFloor.rooms.length > 0 && (
-        <div className="absolute bottom-4 left-4 z-20 flex max-w-[calc(100%-125px)] items-center gap-1.5 overflow-x-auto rounded-xl border border-[#1F2942] bg-[#070A14]/90 p-1.5 backdrop-blur-xl shadow-2xl">
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="absolute bottom-2 sm:bottom-4 left-2 sm:left-4 z-20 flex max-w-[calc(100%-140px)] items-center gap-1.5 overflow-x-auto scrollbar-none rounded-xl border border-[#1F2942] bg-[#070A14]/90 p-1.5 backdrop-blur-xl shadow-2xl"
+        >
           <span className="px-2 text-[10px] font-mono uppercase tracking-wider text-[#64748B] shrink-0">
             Rooms
           </span>
@@ -230,10 +286,12 @@ export const BuildingScene: React.FC = () => {
             const areaText =
               unitSystem === 'imperial' ? `${r.area_sqft.toFixed(0)} ft²` : `${r.area_sqm.toFixed(1)} m²`;
             return (
-              <button
+              <motion.button
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.96 }}
                 key={r.id}
                 onClick={() => navigateToRoom(r.id)}
-                className={`flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all ${
+                className={`flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
                   active
                     ? 'bg-[#00F0FF] text-[#070A14] font-bold'
                     : 'bg-[#111726] text-[#CBD5E1] hover:bg-[#1F2942] hover:text-white'
@@ -243,16 +301,20 @@ export const BuildingScene: React.FC = () => {
                 <span className={`font-mono text-[10px] ${active ? 'text-[#070A14]/80' : 'text-[#64748B]'}`}>
                   {areaText}
                 </span>
-              </button>
+              </motion.button>
             );
           })}
-        </div>
+        </motion.div>
       )}
 
       {isFirstPerson && (
-        <div className="absolute top-16 left-4 z-20 rounded-xl border border-[#00F0FF]/40 bg-[#070A14]/90 px-3.5 py-2 text-xs font-mono text-[#00F0FF] backdrop-blur-md">
-          WASD / Arrows to walk through doors · Drag mouse to look · Click Tap Map to auto-walk
-        </div>
+        <motion.div
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="absolute top-14 left-3 z-20 rounded-xl border border-[#00F0FF]/40 bg-[#070A14]/90 px-3 py-1.5 text-[11px] font-mono text-[#00F0FF] backdrop-blur-md"
+        >
+          WASD / Arrows to walk through doors · Drag mouse to look · Tap Map to auto-walk
+        </motion.div>
       )}
 
       <WalkthroughMinimap />

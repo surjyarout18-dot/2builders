@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Home, Lightbulb, Navigation, SlidersHorizontal, Sparkles, Trash2, X } from 'lucide-react';
 import { useFloorPlanStore } from '../../store/useFloorPlanStore';
 import { RoofType } from '../../types/architectural';
@@ -388,21 +389,36 @@ export const PropertiesPanel: React.FC<{ onOpenFurniture: () => void }> = ({ onO
           <span>Controls</span>
         </button>
 
-        {mobileDrawerOpen && (
-          <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/65 backdrop-blur-sm">
-            <div className="max-h-[72vh] w-full rounded-t-2xl border-t border-[#1F2942] bg-[#0B101D] overflow-y-auto">
-              <div className="sticky top-0 flex items-center justify-between border-b border-[#1F2942] bg-[#0A0D14] px-4 py-3">
-                <span className="text-xs font-bold uppercase tracking-wider text-[#00F0FF]">
-                  {selectedEntity.type ? `${selectedEntity.type} Inspector` : 'House, Roof & Room Lights'}
-                </span>
-                <button onClick={() => setMobileDrawerOpen(false)} className="rounded-lg p-1 text-[#94A3B8]">
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              {panelBody}
-            </div>
-          </div>
-        )}
+        <AnimatePresence>
+          {mobileDrawerOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setMobileDrawerOpen(false)}
+              className="fixed inset-0 z-50 flex flex-col justify-end bg-black/65 backdrop-blur-sm"
+            >
+              <motion.div
+                initial={{ y: '100%' }}
+                animate={{ y: 0 }}
+                exit={{ y: '100%' }}
+                transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+                onClick={(e) => e.stopPropagation()}
+                className="max-h-[72vh] w-full rounded-t-2xl border-t border-[#1F2942] bg-[#0B101D] overflow-y-auto"
+              >
+                <div className="sticky top-0 flex items-center justify-between border-b border-[#1F2942] bg-[#0A0D14] px-4 py-3">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#00F0FF]">
+                    {selectedEntity.type ? `${selectedEntity.type} Inspector` : 'House, Roof & Room Lights'}
+                  </span>
+                  <button onClick={() => setMobileDrawerOpen(false)} className="rounded-lg p-1 text-[#94A3B8]">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                {panelBody}
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </>
   );

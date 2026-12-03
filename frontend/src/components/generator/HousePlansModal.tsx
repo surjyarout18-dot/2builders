@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Building2, Sparkles, X } from 'lucide-react';
+import { AnimatedModal } from '../ui/AnimatedModal';
 import { ArchitecturalModel, HousePresetId, HousePresetSpec, RoofType } from '../../types/architectural';
 import { HOUSE_PRESETS, createSampleHouse } from '../../data/presets';
 import { fetchHousePresetsApi, generatePlanCandidatesApi } from '../../services/api';
@@ -24,8 +25,6 @@ export const HousePlansModal: React.FC<{ isOpen: boolean; onClose: () => void }>
     if (!isOpen) return;
     fetchHousePresetsApi().then(setPresets);
   }, [isOpen]);
-
-  if (!isOpen) return null;
 
   const handleSelectPreset = (p: HousePresetSpec) => {
     setSelectedPreset(p.id);
@@ -66,8 +65,8 @@ export const HousePlansModal: React.FC<{ isOpen: boolean; onClose: () => void }>
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-2 sm:p-4">
-      <div className="flex max-h-[92vh] w-full max-w-5xl flex-col rounded-2xl border border-[#1F2942] bg-[#111726] shadow-2xl overflow-hidden">
+    <AnimatedModal isOpen={isOpen} onClose={onClose} maxWidthClass="max-w-5xl">
+      <div className="flex max-h-[92vh] w-full flex-col rounded-2xl border border-[#1F2942] bg-[#111726] shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between border-b border-[#1F2942] bg-[#0A0D14] px-4 sm:px-6 py-3.5">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#00F0FF]/15 text-[#00F0FF]">
@@ -247,6 +246,6 @@ export const HousePlansModal: React.FC<{ isOpen: boolean; onClose: () => void }>
           )}
         </div>
       </div>
-    </div>
+    </AnimatedModal>
   );
 };

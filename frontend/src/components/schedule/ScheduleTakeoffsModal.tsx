@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { CheckCircle2, FileSpreadsheet, ShieldCheck, X } from 'lucide-react';
+import { FileSpreadsheet, ShieldCheck, X } from 'lucide-react';
+import { AnimatedModal } from '../ui/AnimatedModal';
 import { useFloorPlanStore } from '../../store/useFloorPlanStore';
 import { wallLength } from '../../utils/geometrySolver';
 
@@ -9,8 +10,6 @@ export const ScheduleTakeoffsModal: React.FC<{ isOpen: boolean; onClose: () => v
 }) => {
   const { model, unitSystem, solveAllOverlaps } = useFloorPlanStore();
   const [auditMsg, setAuditMsg] = useState<string | null>(null);
-
-  if (!isOpen) return null;
 
   const totalAreaSqm = model.floors.reduce(
     (s, f) => s + f.rooms.reduce((rs, r) => rs + r.area_sqm, 0),
@@ -31,8 +30,8 @@ export const ScheduleTakeoffsModal: React.FC<{ isOpen: boolean; onClose: () => v
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-      <div className="flex max-h-[88vh] w-full max-w-3xl flex-col rounded-2xl border border-[#1F2942] bg-[#111726] shadow-2xl overflow-hidden">
+    <AnimatedModal isOpen={isOpen} onClose={onClose} maxWidthClass="max-w-3xl">
+      <div className="flex max-h-[88vh] w-full flex-col rounded-2xl border border-[#1F2942] bg-[#111726] shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between border-b border-[#1F2942] bg-[#0A0D14] px-6 py-4">
           <div className="flex items-center gap-2.5">
             <FileSpreadsheet className="h-5 w-5 text-[#00F0FF]" />
@@ -113,6 +112,6 @@ export const ScheduleTakeoffsModal: React.FC<{ isOpen: boolean; onClose: () => v
           ))}
         </div>
       </div>
-    </div>
+    </AnimatedModal>
   );
 };
