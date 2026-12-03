@@ -142,12 +142,14 @@ interface FloorPlanState {
   selectedEntity: SelectedEntity;
   unitSystem: UnitSystem;
   isDollhouseView: boolean;
+  isRealisticMode: boolean;
   lightingPreset: LightingPreset;
   isFirstPerson: boolean;
   walkthroughPosition: { x: number; y: number; z: number };
   walkthroughPath: PointXZ[];
   cameraTarget: { x: number; y: number; z: number; posX: number; posY: number; posZ: number } | null;
   underlayImage: string | null;
+  underlayByProject: Record<string, string>;
   showUnderlay: boolean;
   conflictMessage: string | null;
   pendingFurniture: PendingFurnitureSpec | null;
@@ -173,6 +175,7 @@ interface FloorPlanState {
   setSelectedEntity: (entity: SelectedEntity) => void;
   toggleUnitSystem: () => void;
   toggleDollhouseView: () => void;
+  toggleRealisticMode: () => void;
   setLightingPreset: (preset: LightingPreset) => void;
   toggleRoofVisibility: () => void;
   updateRoof: (updates: Partial<Roof>) => void;
@@ -278,12 +281,14 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
   selectedEntity: { type: null, id: null },
   unitSystem: initialModel.unit_system || 'imperial',
   isDollhouseView: false,
+  isRealisticMode: true,
   lightingPreset: 'night',
   isFirstPerson: false,
   walkthroughPosition: { x: initialSpawn.x, y: 1.65, z: initialSpawn.z },
   walkthroughPath: [],
   cameraTarget: null,
   underlayImage: null,
+  underlayByProject: {},
   showUnderlay: true,
   conflictMessage: null,
   pendingFurniture: null,
@@ -385,6 +390,7 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
       return { unitSystem: next, model: nextModel };
     }),
   toggleDollhouseView: () => set((s) => ({ isDollhouseView: !s.isDollhouseView })),
+  toggleRealisticMode: () => set((s) => ({ isRealisticMode: !s.isRealisticMode })),
   setLightingPreset: (preset) => set({ lightingPreset: preset }),
   toggleRoofVisibility: () =>
     set((s) => {
@@ -425,7 +431,13 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
     })),
   setWalkthroughPosition: (pos) => set({ walkthroughPosition: pos }),
   clearWalkthroughPath: () => set({ walkthroughPath: [] }),
-  setUnderlayImage: (url) => set({ underlayImage: url, showUnderlay: true }),
+  setUnderlayImage: (url) =>
+    set((s) => {
+      const nextMap = { ...s.underlayByProject };
+      if (url) nextMap[s.model.project_id] = url;
+      else delete nextMap[s.model.project_id];
+      return { underlayImage: url, underlayByProject: nextMap, showUnderlay: true };
+    }),
   toggleShowUnderlay: () => set((s) => ({ showUnderlay: !s.showUnderlay })),
   clearConflictMessage: () => set({ conflictMessage: null }),
 
@@ -534,9 +546,16 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
     };
     const spawn = getDefaultSpawnPoint(cleaned);
     const nextSessions = persistModel(cleaned);
+    const isPreset = cleaned.project_id.startsWith('preset_');
+    const prevState = get();
+    const mappedUnderlay = isPreset
+      ? null
+      : prevState.underlayByProject[cleaned.project_id] ??
+        (cleaned.project_id !== prevState.model.project_id ? null : prevState.underlayImage);
     set({
       model: cleaned,
       savedSessions: nextSessions,
+      underlayImage: mappedUnderlay,
       unitSystem: cleaned.unit_system,
       activeFloorIndex: 0,
       selectedEntity: { type: null, id: null },
@@ -552,6 +571,7 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
   },
 
   loadSamplePlan: (kind) => {
+    set({ underlayImage: null });
     const sample = createSampleHouse(kind);
     get().setModel(sample);
   },

@@ -161,6 +161,25 @@ export const ParametricFurnitureMesh: React.FC<{ item: FurnitureItem }> = ({ ite
                 <meshStandardMaterial color="#334155" roughness={0.5} />
               </mesh>
             ))}
+            {/* Four Dining Chairs around Dining Table */}
+            {item.preset === 'dining_table' &&
+              [
+                [-item.width * 0.25, -item.depth / 2 - 0.14, 0],
+                [item.width * 0.25, -item.depth / 2 - 0.14, 0],
+                [-item.width * 0.25, item.depth / 2 + 0.14, Math.PI],
+                [item.width * 0.25, item.depth / 2 + 0.14, Math.PI],
+              ].map(([cx, cz, rotY], idx) => (
+                <group key={`chair_${idx}`} position={[cx, 0, cz]} rotation={[0, rotY, 0]}>
+                  <mesh position={[0, 0.24, 0]} castShadow>
+                    <boxGeometry args={[0.38, 0.44, 0.36]} />
+                    <meshStandardMaterial color="#D6CFC2" roughness={0.78} />
+                  </mesh>
+                  <mesh position={[0, 0.62, -0.15]} castShadow>
+                    <boxGeometry args={[0.38, 0.4, 0.06]} />
+                    <meshStandardMaterial color="#C5BCB0" roughness={0.78} />
+                  </mesh>
+                </group>
+              ))}
           </group>
         );
 
@@ -178,6 +197,26 @@ export const ParametricFurnitureMesh: React.FC<{ item: FurnitureItem }> = ({ ite
               <boxGeometry args={[item.width + 0.04, 0.05, item.depth + 0.04]} />
               <meshStandardMaterial color="#F1F5F9" roughness={0.22} metalness={0.1} />
             </mesh>
+            {/* Kitchen Sink & 4-Burner Hob Details */}
+            {(item.preset === 'kitchen_counter' || item.preset === 'kitchen_island') && (
+              <>
+                <mesh position={[-item.width * 0.24, item.height + 0.005, 0]}>
+                  <boxGeometry args={[0.48, 0.015, 0.36]} />
+                  <meshStandardMaterial color="#94A3B8" metalness={0.85} roughness={0.25} />
+                </mesh>
+                <mesh position={[item.width * 0.24, item.height + 0.006, 0]}>
+                  <boxGeometry args={[0.52, 0.015, 0.38]} />
+                  <meshStandardMaterial color="#0F172A" roughness={0.18} metalness={0.6} />
+                </mesh>
+              </>
+            )}
+            {/* Vanity Sink Bowl */}
+            {item.preset === 'toilet_vanity' && (
+              <mesh position={[0, item.height + 0.012, 0]}>
+                <cylinderGeometry args={[0.18, 0.16, 0.03, 20]} />
+                <meshStandardMaterial color="#FFFFFF" roughness={0.15} metalness={0.08} />
+              </mesh>
+            )}
           </group>
         );
     }

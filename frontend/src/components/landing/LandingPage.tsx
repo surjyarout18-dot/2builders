@@ -85,6 +85,7 @@ export const LandingPage: React.FC<{ onOpenHousePlans: () => void }> = ({
     try {
       const m = await analyzeUploadApi(selectedFile, 0.02, selectedFile.name.replace(/\.[^/.]+$/, ''));
       setModel(m);
+      if (previewUrl) setUnderlayImage(previewUrl);
       setCurrentPage('studio');
     } catch {
       loadSamplePlan('3bhk');

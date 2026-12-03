@@ -31,6 +31,7 @@ export const UploadPlanModal: React.FC<{ isOpen: boolean; onClose: () => void }>
     try {
       const model = await analyzeUploadApi(file, scale, projectName);
       setModel(model);
+      if (preview) setUnderlayImage(preview);
       setCurrentPage('studio');
       onClose();
     } catch {

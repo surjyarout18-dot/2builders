@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bot, Compass, Eye, Home, Layers, Lightbulb, Moon, RotateCcw, Sun, Sunrise, Sunset, User } from 'lucide-react';
+import { Bot, Compass, Eye, Home, Layers, Lightbulb, Moon, RotateCcw, Sparkles, Sun, Sunrise, Sunset, User } from 'lucide-react';
 import { useFloorPlanStore } from '../../store/useFloorPlanStore';
 import { LightingPreset } from '../../types/architectural';
 
@@ -15,6 +15,8 @@ export const ViewerControls: React.FC<ViewerControlsProps> = ({ onSetCameraView 
     activeFloorIndex,
     isDollhouseView,
     toggleDollhouseView,
+    isRealisticMode,
+    toggleRealisticMode,
     lightingPreset,
     setLightingPreset,
     isFirstPerson,
@@ -44,7 +46,7 @@ export const ViewerControls: React.FC<ViewerControlsProps> = ({ onSetCameraView 
       : Sun;
 
   return (
-    <div className="absolute right-2 sm:right-4 top-2 sm:top-4 z-20 flex max-w-[calc(100%-16px)] flex-wrap items-center gap-1 rounded-xl border border-[#1F2942] bg-[#070A14]/90 p-1 sm:p-1.5 shadow-2xl backdrop-blur-xl">
+    <div className="absolute right-2 sm:right-4 top-2 sm:top-4 z-20 flex max-w-[calc(100%-16px)] flex-nowrap items-center gap-0.5 overflow-x-auto scrollbar-none rounded-xl border border-[#1F2942] bg-[#070A14]/92 p-1 shadow-2xl backdrop-blur-xl">
       <button
         onClick={() => onSetCameraView('top')}
         title="Top View"
@@ -120,6 +122,19 @@ export const ViewerControls: React.FC<ViewerControlsProps> = ({ onSetCameraView 
         }`}
       >
         <Bot className="h-3.5 w-3.5" />
+      </button>
+
+      <button
+        onClick={toggleRealisticMode}
+        title={isRealisticMode ? 'Realistic Outdoor Environment (click for CAD Grid)' : 'CAD Grid Mode (click for Realistic Environment)'}
+        className={`flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-mono transition-all ${
+          isRealisticMode
+            ? 'bg-gradient-to-r from-[#00F0FF] to-[#10B981] text-[#070A14] font-bold shadow'
+            : 'text-[#94A3B8] hover:bg-[#1F2942] hover:text-white'
+        }`}
+      >
+        <Sparkles className="h-3.5 w-3.5" />
+        <span className="hidden lg:inline">{isRealisticMode ? 'Realistic' : 'CAD'}</span>
       </button>
 
       <button

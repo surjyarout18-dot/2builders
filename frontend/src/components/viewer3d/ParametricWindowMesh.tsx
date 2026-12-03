@@ -13,8 +13,9 @@ export const ParametricWindowMesh: React.FC<ParametricWindowMeshProps> = ({
   hostWall,
   isDollhouse,
 }) => {
-  const { selectedEntity, setSelectedEntity } = useFloorPlanStore();
+  const { selectedEntity, setSelectedEntity, lightingPreset, isRealisticMode } = useFloorPlanStore();
   const isSelected = selectedEntity.type === 'window' && selectedEntity.id === win.id;
+  const warmNightGlow = isRealisticMode && (lightingPreset === 'night' || lightingPreset === 'golden');
 
   const angleY = useMemo(() => {
     if (!hostWall) return 0;
@@ -75,9 +76,11 @@ export const ParametricWindowMesh: React.FC<ParametricWindowMeshProps> = ({
       <mesh position={[0, centerY, 0]}>
         <boxGeometry args={[win.width - 0.08, visibleH - 0.06, 0.02]} />
         <meshPhysicalMaterial
-          color="#93C5FD"
+          color={warmNightGlow ? '#FEF3C7' : '#93C5FD'}
+          emissive={warmNightGlow ? '#FBBF24' : '#000000'}
+          emissiveIntensity={warmNightGlow ? (lightingPreset === 'night' ? 0.34 : 0.16) : 0}
           transparent
-          opacity={0.36}
+          opacity={warmNightGlow ? 0.52 : 0.36}
           roughness={0.08}
           metalness={0.15}
           reflectivity={0.9}
