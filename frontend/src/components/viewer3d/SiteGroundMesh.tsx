@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import * as THREE from 'three';
 import { Floor, Site } from '../../types/architectural';
 import { useFloorPlanStore } from '../../store/useFloorPlanStore';
+import { NeighborhoodTraffic } from './NeighborhoodTraffic';
 
 function makeLawnTexture(isNight: boolean): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -182,15 +183,13 @@ export const SiteGroundMesh: React.FC<{ site: Site; groundFloor?: Floor }> = ({ 
             </mesh>
           )}
 
-          {/* Neighborhood Asphalt Street & Concrete Curb */}
-          <mesh position={[center.x, -0.17, plotFront + 3.0]} receiveShadow>
-            <boxGeometry args={[120, 0.04, 5.2]} />
+          {/* Neighborhood Asphalt Street */}
+          <mesh position={[center.x, -0.17, plotFront + 3.4]} receiveShadow>
+            <boxGeometry args={[120, 0.04, 5.6]} />
             <meshStandardMaterial color={isNight ? '#111827' : '#1F2937'} roughness={0.92} />
           </mesh>
-          <mesh position={[center.x, -0.138, plotFront + 0.25]} receiveShadow>
-            <boxGeometry args={[plotW + 8, 0.05, 0.55]} />
-            <meshStandardMaterial color={isNight ? '#475569' : '#CBD5E1'} roughness={0.8} />
-          </mesh>
+
+          <NeighborhoodTraffic centerX={center.x} plotFront={plotFront} isNight={isEveningOrNight} />
 
           {/* Modern Perimeter Compound Walls */}
           {site.has_boundary_wall && (
