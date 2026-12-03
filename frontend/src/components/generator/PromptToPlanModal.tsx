@@ -1,376 +1,293 @@
-import React, { useState } from 'react';
-import {
-  Sparkles,
-  X,
-  Compass,
-  Maximize2,
-  Check,
-  ArrowRight,
-  ShieldCheck,
-  Sliders,
-  Layers,
-  Home
-} from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, Copy, Sparkles, Wand2, X } from 'lucide-react';
+import { ArchitecturalModel, PromptTemplate } from '../../types/architectural';
+import { PROMPT_TEMPLATES, createSampleHouse } from '../../data/presets';
+import { fetchPromptTemplatesApi, generatePlanCandidatesApi } from '../../services/api';
 import { useFloorPlanStore } from '../../store/useFloorPlanStore';
-import { generateCandidatePlansApi } from '../../services/api';
-import { ArchitecturalModel } from '../../types/architectural';
 
-interface PromptToPlanModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-}
-
-export const PromptToPlanModal: React.FC<PromptToPlanModalProps> = ({ isOpen, onClose }) => {
-  const { setModel, unitSystem, candidateLayouts, setCandidateLayouts, setCurrentPage } = useFloorPlanStore();
-
-  const [prompt, setPrompt] = useState<string>("Modern 3-bedroom villa with expansive great room, ensuite master wing, and central hallway");
-  const [plotWidth, setPlotWidth] = useState<number>(16.0);
-  const [plotDepth, setPlotDepth] = useState<number>(20.0);
-  const [targetArea, setTargetArea] = useState<number>(145.0);
-  const [buildingType, setBuildingType] = useState<string>("detached_villa");
+export const PromptToPlanModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
+  isOpen,
+  onClose,
+}) => {
+  const { setModel, setCurrentPage } = useFloorPlanStore();
+  const [templates, setTemplates] = useState<PromptTemplate[]>(PROMPT_TEMPLATES);
+  const [category, setCategory] = useState<string>('All');
+  const [prompt, setPrompt] = useState<string>(PROMPT_TEMPLATES[5].prompt);
+  const [targetArea, setTargetArea] = useState<number>(135);
   const [bedrooms, setBedrooms] = useState<number>(3);
   const [bathrooms, setBathrooms] = useState<number>(2);
-  const [style, setStyle] = useState<string>("modern");
-  const [orientation, setOrientation] = useState<string>("south");
+  const [floorsCount, setFloorsCount] = useState<number>(1);
+  const [roofType, setRoofType] = useState<string>('gable');
+  const [style, setStyle] = useState<string>('modern');
+  const [candidates, setCandidates] = useState<ArchitecturalModel[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [selectedCandidateIdx, setSelectedCandidateIdx] = useState<number | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  React.useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    if (isOpen) {
-      window.addEventListener('keydown', handleKeyDown);
-      return () => window.removeEventListener('keydown', handleKeyDown);
-    }
-  }, [isOpen, onClose]);
+  useEffect(() => {
+    if (!isOpen) return;
+    fetchPromptTemplatesApi().then(setTemplates);
+  }, [isOpen]);
 
   if (!isOpen) return null;
+
+  const filtered =
+    category === 'All' ? templates : templates.filter((t) => t.category === category);
+
+  const handleSelectTemplate = (t: PromptTemplate) => {
+    setPrompt(t.prompt);
+    setTargetArea(t.area_sqm);
+    setBedrooms(t.bedrooms);
+    setBathrooms(t.bathrooms);
+    setRoofType(t.roof_type);
+    setFloorsCount(t.category === 'House & Site Plan' && t.area_sqm >= 180 ? 2 : 1);
+  };
+
+  const handleCopyPrompt = (id: string, text: string) => {
+    navigator.clipboard?.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 1500);
+  };
 
   const handleGenerate = async () => {
     setIsLoading(true);
     try {
-      const res = await generateCandidatePlansApi({
+      const res = await generatePlanCandidatesApi({
         prompt,
-        plot_width: plotWidth,
-        plot_depth: plotDepth,
         target_area_sqm: targetArea,
-        building_type: buildingType,
         bedrooms_count: bedrooms,
         bathrooms_count: bathrooms,
+        floors_count: floorsCount,
         style,
-        orientation
+        roof_type: roofType,
       });
-      if (res && res.candidates && res.candidates.length > 0) {
-        setCandidateLayouts(res.candidates);
-        setSelectedCandidateIdx(0);
-      }
-    } catch (e) {
-      console.error("Layout generation error:", e);
+      setCandidates(res.candidates || []);
+    } catch {
+      // Offline fallback with distinct house archetypes
+      setCandidates([
+        createSampleHouse('villa'),
+        createSampleHouse('duplex'),
+        createSampleHouse('studio'),
+      ]);
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleApplyCandidate = (model: ArchitecturalModel) => {
-    setModel(model);
+  const handleApplyCandidate = (m: ArchitecturalModel) => {
+    setModel(m);
     setCurrentPage('studio');
     onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
       <div className="flex h-[90vh] w-full max-w-6xl flex-col rounded-2xl border border-[#1F2942] bg-[#111726] shadow-2xl overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#1F2942] bg-[#0A0D14]/80 px-6 py-4">
+        <div className="flex items-center justify-between border-b border-[#1F2942] bg-[#0A0D14] px-6 py-4">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#00F0FF]/15 text-[#00F0FF]">
-              <Sparkles className="h-5 w-5" />
+              <Wand2 className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg font-bold text-[#F1F5F9]">Prompt-to-Design Algorithmic Generator</h2>
-                <span className="flex items-center gap-1 rounded-full bg-[#10B981]/15 px-2 py-0.5 text-[10px] font-semibold text-[#10B981]">
-                  <ShieldCheck className="h-3 w-3" />
-                  Deterministic CAD Solver • 100% Free
-                </span>
-              </div>
+              <h2 className="text-base font-bold text-[#F1F5F9]">
+                AI Floor Plan Prompt Studio &amp; 3D House Generator
+              </h2>
               <p className="text-xs text-[#94A3B8]">
-                Generates 3 structurally coherent, non-overlapping architectural layout candidates
+                15 curated 2D, 3D Cutaway &amp; House Plan prompts — generates zero-overlap editable 3D houses
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#1F2942] hover:text-[#F1F5F9] transition-colors"
-          >
+          <button onClick={onClose} className="rounded-lg p-1.5 text-[#94A3B8] hover:bg-[#1F2942] hover:text-white">
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Content Body */}
-        <div className="flex flex-1 overflow-hidden">
-          {/* Left Form Controls */}
-          <div className="w-96 border-r border-[#1F2942] bg-[#0D121F] p-5 overflow-y-auto space-y-4">
-            <div>
-              <label className="text-xs font-semibold text-[#F1F5F9] mb-1.5 block">
-                Architectural Intent & Brief
-              </label>
-              <textarea
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                rows={3}
-                className="w-full rounded-xl border border-[#1F2942] bg-[#161F33] p-3 text-xs text-[#F1F5F9] focus:border-[#00F0FF] focus:outline-none placeholder-[#64748B]"
-                placeholder="e.g., 3-bedroom detached home with private master wing and southern glazing"
-              />
-            </div>
-
-            {/* Bedrooms & Bathrooms */}
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-[11px] font-medium text-[#94A3B8] mb-1 block">Bedrooms</label>
-                <div className="flex rounded-lg border border-[#1F2942] bg-[#161F33] p-1">
-                  {[2, 3, 4, 5].map((num) => (
-                    <button
-                      key={num}
-                      type="button"
-                      onClick={() => setBedrooms(num)}
-                      className={`flex-1 py-1 text-xs font-bold rounded ${bedrooms === num ? 'bg-[#00F0FF] text-[#0A0D14]' : 'text-[#94A3B8] hover:text-[#F1F5F9]'}`}
-                    >
-                      {num}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-medium text-[#94A3B8] mb-1 block">Bathrooms</label>
-                <div className="flex rounded-lg border border-[#1F2942] bg-[#161F33] p-1">
-                  {[1, 2, 3, 4].map((num) => (
-                    <button
-                      key={num}
-                      type="button"
-                      onClick={() => setBathrooms(num)}
-                      className={`flex-1 py-1 text-xs font-bold rounded ${bathrooms === num ? 'bg-[#00F0FF] text-[#0A0D14]' : 'text-[#94A3B8] hover:text-[#F1F5F9]'}`}
-                    >
-                      {num}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Target Area */}
-            <div>
-              <div className="flex justify-between text-xs mb-1">
-                <span className="text-[#94A3B8]">Target Area</span>
-                <span className="font-mono font-bold text-[#00F0FF]">
-                  {unitSystem === 'metric' ? `${targetArea} m²` : `${Math.round(targetArea * 10.7639)} sq ft`}
-                </span>
-              </div>
-              <input
-                type="range"
-                min={60}
-                max={300}
-                step={5}
-                value={targetArea}
-                onChange={(e) => setTargetArea(Number(e.target.value))}
-                className="w-full accent-[#00F0FF]"
-              />
-            </div>
-
-            {/* Plot Dimensions */}
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-[11px] font-medium text-[#94A3B8] mb-1 block">Plot Width (m)</label>
-                <input
-                  type="number"
-                  value={plotWidth}
-                  onChange={(e) => setPlotWidth(Number(e.target.value))}
-                  className="w-full rounded-lg border border-[#1F2942] bg-[#161F33] px-3 py-1.5 text-xs text-[#F1F5F9]"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] font-medium text-[#94A3B8] mb-1 block">Plot Depth (m)</label>
-                <input
-                  type="number"
-                  value={plotDepth}
-                  onChange={(e) => setPlotDepth(Number(e.target.value))}
-                  className="w-full rounded-lg border border-[#1F2942] bg-[#161F33] px-3 py-1.5 text-xs text-[#F1F5F9]"
-                />
-              </div>
-            </div>
-
-            {/* Style & Orientation */}
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-[11px] font-medium text-[#94A3B8] mb-1 block">Style</label>
-                <select
-                  value={style}
-                  onChange={(e) => setStyle(e.target.value)}
-                  className="w-full rounded-lg border border-[#1F2942] bg-[#161F33] px-2.5 py-1.5 text-xs text-[#F1F5F9]"
+        <div className="grid flex-1 grid-cols-1 lg:grid-cols-12 overflow-hidden">
+          {/* Left: 15 Prompt Templates */}
+          <div className="lg:col-span-5 border-r border-[#1F2942] bg-[#0B101D] flex flex-col overflow-hidden">
+            <div className="flex items-center gap-1.5 border-b border-[#1F2942] p-3 overflow-x-auto">
+              {['All', '2D Floor Plan', '3D Cutaway Plan', 'House & Site Plan'].map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => setCategory(cat)}
+                  className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-all ${
+                    category === cat
+                      ? 'bg-[#00F0FF] text-[#070A14]'
+                      : 'bg-[#161F33] text-[#94A3B8] hover:text-white'
+                  }`}
                 >
-                  <option value="modern">Modern Minimal</option>
-                  <option value="scandinavian">Scandinavian</option>
-                  <option value="industrial">Industrial</option>
-                  <option value="traditional">Traditional</option>
-                </select>
-              </div>
-              <div>
-                <label className="text-[11px] font-medium text-[#94A3B8] mb-1 block">Front Orientation</label>
-                <select
-                  value={orientation}
-                  onChange={(e) => setOrientation(e.target.value)}
-                  className="w-full rounded-lg border border-[#1F2942] bg-[#161F33] px-2.5 py-1.5 text-xs text-[#F1F5F9]"
-                >
-                  <option value="south">South (Best Sunlight)</option>
-                  <option value="north">North</option>
-                  <option value="east">East (Morning Sun)</option>
-                  <option value="west">West</option>
-                </select>
-              </div>
+                  {cat}
+                </button>
+              ))}
             </div>
-
-            <button
-              onClick={handleGenerate}
-              disabled={isLoading}
-              className="w-full mt-4 flex items-center justify-center gap-2 rounded-xl bg-[#00F0FF] py-3 text-xs font-bold text-[#0A0D14] shadow-lg shadow-[#00F0FF]/25 hover:bg-[#00D1DF] transition-all disabled:opacity-50"
-            >
-              {isLoading ? (
-                <>
-                  <div className="h-4 w-4 animate-spin rounded-full border-2 border-[#0A0D14] border-t-transparent" />
-                  <span>Solving Constraints...</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="h-4 w-4" />
-                  <span>Generate Candidate Layouts</span>
-                </>
-              )}
-            </button>
+            <div className="flex-1 overflow-y-auto p-3 space-y-2">
+              {filtered.map((t) => (
+                <div
+                  key={t.id}
+                  onClick={() => handleSelectTemplate(t)}
+                  className="cursor-pointer rounded-xl border border-[#1F2942] bg-[#111726] p-3 hover:border-[#00F0FF]/60 transition-all"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#F1F5F9]">{t.title}</span>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleCopyPrompt(t.id, t.prompt);
+                      }}
+                      title="Copy AI Prompt"
+                      className="flex items-center gap-1 rounded bg-[#1F2942] px-2 py-0.5 text-[10px] text-[#CBD5E1] hover:text-[#00F0FF]"
+                    >
+                      {copiedId === t.id ? <Check className="h-3 w-3 text-[#10B981]" /> : <Copy className="h-3 w-3" />}
+                      <span>{copiedId === t.id ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                  <div className="mt-1 flex items-center gap-2 font-mono text-[10px] text-[#00F0FF]">
+                    <span>{t.category}</span>
+                    <span>·</span>
+                    <span>{t.area_sqm}m²</span>
+                    <span>·</span>
+                    <span>{t.bedrooms}BR / {t.bathrooms}BA</span>
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-[#94A3B8] line-clamp-2">{t.prompt}</p>
+                </div>
+              ))}
+            </div>
           </div>
 
-          {/* Right Candidate Comparison View */}
-          <div className="flex-1 bg-[#0A0D14] p-6 overflow-y-auto">
-            {candidateLayouts.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center text-center p-8">
-                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#111726] border border-[#1F2942] text-[#00F0FF] mb-4">
-                  <Sliders className="h-8 w-8" />
-                </div>
-                <h3 className="text-base font-bold text-[#F1F5F9]">Ready to Generate Algorithmic Floor Plans</h3>
-                <p className="mt-1 max-w-md text-xs text-[#94A3B8] leading-relaxed">
-                  Enter your architectural requirements on the left. The engine will run a deterministic layout solver calculating circulation efficiency, wall alignments, and solar orientation.
-                </p>
-                <button
-                  onClick={handleGenerate}
-                  className="mt-5 flex items-center gap-2 rounded-xl border border-[#00F0FF]/40 bg-[#00F0FF]/10 px-4 py-2 text-xs font-bold text-[#00F0FF] hover:bg-[#00F0FF]/20"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  <span>Run Generator Demo</span>
-                </button>
+          {/* Right: Parameters + Generated Candidates */}
+          <div className="lg:col-span-7 flex flex-col overflow-y-auto p-5 space-y-4">
+            <div>
+              <label className="text-xs font-semibold text-[#CBD5E1] block mb-1.5">
+                Architectural Prompt Brief
+              </label>
+              <textarea
+                rows={3}
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                className="w-full rounded-xl border border-[#1F2942] bg-[#0A0D14] p-3 text-xs text-[#F1F5F9] focus:border-[#00F0FF] outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+              <div>
+                <label className="text-[#94A3B8] block mb-1">Area (m²)</label>
+                <input
+                  type="number"
+                  min={40}
+                  max={360}
+                  value={targetArea}
+                  onChange={(e) => setTargetArea(Number(e.target.value))}
+                  className="w-full rounded-lg border border-[#1F2942] bg-[#0A0D14] px-2.5 py-1.5 font-mono text-white"
+                />
               </div>
-            ) : (
-              <div className="space-y-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-sm font-bold text-[#F1F5F9]">
-                      Generated Candidates ({candidateLayouts.length} Concepts)
-                    </h3>
-                    <p className="text-xs text-[#94A3B8]">
-                      Select a layout concept to inspect its circulation graph and import into your CAD Studio
-                    </p>
-                  </div>
-                  <span className="font-mono text-xs text-[#00F0FF]">Constraint Status: Watertight Valid</span>
-                </div>
+              <div>
+                <label className="text-[#94A3B8] block mb-1">Bedrooms</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={5}
+                  value={bedrooms}
+                  onChange={(e) => setBedrooms(Number(e.target.value))}
+                  className="w-full rounded-lg border border-[#1F2942] bg-[#0A0D14] px-2.5 py-1.5 font-mono text-white"
+                />
+              </div>
+              <div>
+                <label className="text-[#94A3B8] block mb-1">Bathrooms</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={4}
+                  value={bathrooms}
+                  onChange={(e) => setBathrooms(Number(e.target.value))}
+                  className="w-full rounded-lg border border-[#1F2942] bg-[#0A0D14] px-2.5 py-1.5 font-mono text-white"
+                />
+              </div>
+              <div>
+                <label className="text-[#94A3B8] block mb-1">Stories</label>
+                <select
+                  value={floorsCount}
+                  onChange={(e) => setFloorsCount(Number(e.target.value))}
+                  className="w-full rounded-lg border border-[#1F2942] bg-[#0A0D14] px-2 py-1.5 text-white"
+                >
+                  <option value={1}>1 Story</option>
+                  <option value={2}>2 Stories</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-[#94A3B8] block mb-1">Roof</label>
+                <select
+                  value={roofType}
+                  onChange={(e) => setRoofType(e.target.value)}
+                  className="w-full rounded-lg border border-[#1F2942] bg-[#0A0D14] px-2 py-1.5 text-white"
+                >
+                  <option value="gable">Gable</option>
+                  <option value="hip">Hip</option>
+                  <option value="shed">Shed</option>
+                  <option value="flat">Flat</option>
+                </select>
+              </div>
+            </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                  {candidateLayouts.map((candidate, idx) => {
-                    const floor = candidate.floors[0] || { rooms: [], walls: [] };
-                    const totalArea = floor.rooms.reduce((acc, r) => acc + r.area_sqm, 0);
-                    const isSelected = selectedCandidateIdx === idx;
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-[#94A3B8]">Finish:</span>
+                {['modern', 'contemporary_warm', 'mediterranean'].map((st) => (
+                  <button
+                    key={st}
+                    onClick={() => setStyle(st)}
+                    className={`rounded-lg px-2.5 py-1 capitalize ${
+                      style === st ? 'bg-[#00F0FF]/20 text-[#00F0FF] border border-[#00F0FF]/40' : 'bg-[#0A0D14] text-[#94A3B8]'
+                    }`}
+                  >
+                    {st.replace('_', ' ')}
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={handleGenerate}
+                disabled={isLoading}
+                className="flex items-center gap-2 rounded-xl bg-[#00F0FF] px-4 py-2 text-xs font-bold text-[#070A14] hover:bg-[#00D1DF] disabled:opacity-60"
+              >
+                <Sparkles className="h-4 w-4" />
+                <span>{isLoading ? 'Synthesizing...' : 'Generate 3 House Models'}</span>
+              </button>
+            </div>
 
-                    return (
-                      <div
-                        key={candidate.project_id || idx}
-                        onClick={() => setSelectedCandidateIdx(idx)}
-                        className={`cursor-pointer rounded-2xl border transition-all p-5 flex flex-col justify-between ${
-                          isSelected
-                            ? 'border-[#00F0FF] bg-[#111726] shadow-xl shadow-[#00F0FF]/10 ring-1 ring-[#00F0FF]'
-                            : 'border-[#1F2942] bg-[#0E1424] hover:border-[#94A3B8]/40'
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center justify-between mb-3">
-                            <span className="rounded-md bg-[#00F0FF]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[#00F0FF]">
-                              Candidate {idx + 1}
-                            </span>
-                            <span className="text-[11px] font-mono text-[#94A3B8]">
-                              {floor.walls.length} Walls
-                            </span>
-                          </div>
-
-                          <h4 className="text-sm font-bold text-[#F1F5F9] leading-snug">
-                            {candidate.name}
-                          </h4>
-
-                          <p className="mt-1 text-xs text-[#94A3B8] line-clamp-2">
-                            {candidate.metadata?.description || "Optimized spatial arrangement with high circulation efficiency."}
-                          </p>
-
-                          {/* Stat Pills */}
-                          <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
-                            <div className="rounded-lg bg-[#161F33] p-2">
-                              <span className="text-[10px] text-[#94A3B8] block">Living Area</span>
-                              <span className="font-mono font-bold text-[#F1F5F9]">
-                                {unitSystem === 'metric'
-                                  ? `${totalArea.toFixed(1)} m²`
-                                  : `${Math.round(totalArea * 10.7639)} sqft`}
-                              </span>
-                            </div>
-                            <div className="rounded-lg bg-[#161F33] p-2">
-                              <span className="text-[10px] text-[#94A3B8] block">Rooms</span>
-                              <span className="font-mono font-bold text-[#F1F5F9]">
-                                {floor.rooms.length} Spaces
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Room badges */}
-                          <div className="mt-3 flex flex-wrap gap-1">
-                            {floor.rooms.slice(0, 4).map((r) => (
-                              <span
-                                key={r.id}
-                                className="rounded bg-[#1F2942]/70 px-1.5 py-0.5 text-[10px] text-[#CBD5E1]"
-                              >
-                                {r.name}
-                              </span>
-                            ))}
-                            {floor.rooms.length > 4 && (
-                              <span className="rounded bg-[#1F2942]/70 px-1.5 py-0.5 text-[10px] text-[#94A3B8]">
-                                +{floor.rooms.length - 4} more
-                              </span>
-                            )}
-                          </div>
+            {candidates.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
+                {candidates.map((cand) => {
+                  const fl = cand.floors[0];
+                  const totalSqm = cand.floors.reduce(
+                    (sum, f) => sum + f.rooms.reduce((rs, r) => rs + r.area_sqm, 0),
+                    0
+                  );
+                  return (
+                    <div
+                      key={cand.project_id}
+                      className="flex flex-col justify-between rounded-xl border border-[#1F2942] bg-[#0A0D14] p-4"
+                    >
+                      <div>
+                        <div className="text-sm font-bold text-white">{cand.name}</div>
+                        <div className="mt-1 font-mono text-[11px] text-[#00F0FF]">
+                          {totalSqm.toFixed(0)} m² · {cand.floors.length} Story · {fl?.rooms.length || 0} Rooms
                         </div>
-
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleApplyCandidate(candidate);
-                          }}
-                          className={`mt-5 flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold transition-all ${
-                            isSelected
-                              ? 'bg-[#00F0FF] text-[#0A0D14] shadow-md shadow-[#00F0FF]/25 hover:bg-[#00D1DF]'
-                              : 'border border-[#1F2942] bg-[#161F33] text-[#F1F5F9] hover:border-[#00F0FF] hover:text-[#00F0FF]'
-                          }`}
-                        >
-                          <span>Load into CAD Studio</span>
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </button>
+                        <div className="mt-2 space-y-1">
+                          {fl?.rooms.slice(0, 4).map((r) => (
+                            <div key={r.id} className="flex justify-between text-[11px] text-[#94A3B8]">
+                              <span>{r.name}</span>
+                              <span className="font-mono">{r.area_sqm.toFixed(1)}m²</span>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                    );
-                  })}
-                </div>
+                      <button
+                        onClick={() => handleApplyCandidate(cand)}
+                        className="mt-4 w-full rounded-lg bg-[#10B981] py-2 text-xs font-bold text-[#070A14] hover:bg-[#34D399]"
+                      >
+                        Open in 2D / 3D Studio
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

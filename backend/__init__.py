@@ -1,2 +1,1 @@
-# backend/__init__.py
-
+"""2builders backend package."""

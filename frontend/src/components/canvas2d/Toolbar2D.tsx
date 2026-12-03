@@ -1,20 +1,21 @@
 import React from 'react';
 import {
-  MousePointer,
-  Square,
+  BoxSelect,
+  Columns3,
   DoorOpen,
-  Maximize2,
-  Ruler,
-  Undo2,
-  Redo2,
   Eye,
   EyeOff,
   Magnet,
   Maximize,
-  Sparkles,
+  Maximize2,
   Milestone,
-  Columns3,
-  BoxSelect
+  MousePointer,
+  Redo2,
+  Ruler,
+  Scale,
+  ShieldCheck,
+  Square,
+  Undo2,
 } from 'lucide-react';
 import { useFloorPlanStore } from '../../store/useFloorPlanStore';
 import { CADTool } from '../../types/architectural';
@@ -30,17 +31,19 @@ export const Toolbar2D: React.FC<Toolbar2DProps> = ({
   onOpenCalibration,
   onResetView,
   snapToGrid,
-  onToggleSnap
+  onToggleSnap,
 }) => {
   const {
     activeTool,
     setActiveTool,
     undo,
     redo,
-    showDetectionOverlay,
-    toggleDetectionOverlay,
     historyIndex,
-    history
+    history,
+    underlayImage,
+    showUnderlay,
+    toggleShowUnderlay,
+    solveAllOverlaps,
   } = useFloorPlanStore();
 
   const tools: { id: CADTool; label: string; icon: React.ReactNode }[] = [
@@ -49,104 +52,93 @@ export const Toolbar2D: React.FC<Toolbar2DProps> = ({
     { id: 'rect_room', label: 'Box Room (R)', icon: <BoxSelect className="h-4 w-4" /> },
     { id: 'door', label: 'Add Door (D)', icon: <DoorOpen className="h-4 w-4" /> },
     { id: 'window', label: 'Add Window (N)', icon: <Maximize2 className="h-4 w-4" /> },
-    { id: 'stair', label: 'Draw Stair (S)', icon: <Milestone className="h-4 w-4" /> },
-    { id: 'column', label: 'Place Column (C)', icon: <Columns3 className="h-4 w-4" /> },
-    { id: 'dimension', label: 'Dimension (L)', icon: <Ruler className="h-4 w-4" /> },
+    { id: 'stair', label: 'Add Stair (S)', icon: <Milestone className="h-4 w-4" /> },
+    { id: 'column', label: 'Add Column (C)', icon: <Columns3 className="h-4 w-4" /> },
     { id: 'measure', label: 'Measure (M)', icon: <Ruler className="h-4 w-4" /> },
   ];
 
   return (
-    <div className="absolute left-4 top-4 z-20 flex flex-col gap-2">
-      {/* Primary CAD tools dock */}
-      <div className="flex items-center gap-1 rounded-xl border border-[#1F2942] bg-[#111726]/90 p-1.5 shadow-xl backdrop-blur-md">
-        {tools.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setActiveTool(t.id)}
-            title={t.label}
-            className={`flex h-9 w-9 items-center justify-center rounded-lg transition-all ${
-              activeTool === t.id
-                ? 'bg-[#00F0FF] text-[#0A0D14] shadow-md shadow-[#00F0FF]/20 font-medium'
-                : 'text-[#94A3B8] hover:bg-[#1F2942] hover:text-[#F1F5F9]'
-            }`}
-          >
-            {t.icon}
-          </button>
-        ))}
-
-        <div className="mx-1 h-5 w-[1px] bg-[#1F2942]" />
-
-        {/* Calibrate action button */}
+    <div className="absolute left-3 top-3 z-20 flex flex-wrap items-center gap-1 rounded-xl border border-[#1F2942] bg-[#0B101D]/92 p-1.5 shadow-xl backdrop-blur-md">
+      {tools.map((t) => (
         <button
-          onClick={onOpenCalibration}
-          title="Calibrate Scale"
-          className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-[#00F0FF] hover:bg-[#00F0FF]/10 transition-colors"
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          <span>Calibrate</span>
-        </button>
-
-        <div className="mx-1 h-5 w-[1px] bg-[#1F2942]" />
-
-        {/* Snap to Grid */}
-        <button
-          onClick={onToggleSnap}
-          title={snapToGrid ? "Snap to Grid ON" : "Snap to Grid OFF"}
-          className={`flex h-9 w-9 items-center justify-center rounded-lg transition-all ${
-            snapToGrid
-              ? 'text-[#00F0FF] bg-[#00F0FF]/10'
-              : 'text-[#94A3B8] hover:bg-[#1F2942] hover:text-[#F1F5F9]'
+          key={t.id}
+          onClick={() => setActiveTool(t.id)}
+          title={t.label}
+          className={`flex h-8 w-8 items-center justify-center rounded-lg transition-all ${
+            activeTool === t.id
+              ? 'bg-[#00F0FF] text-[#070A14] font-bold shadow-md shadow-[#00F0FF]/20'
+              : 'text-[#94A3B8] hover:bg-[#1F2942] hover:text-white'
           }`}
         >
-          <Magnet className="h-4 w-4" />
+          {t.icon}
         </button>
+      ))}
 
-        {/* AI Detection Overlay Toggle */}
+      <div className="mx-0.5 h-5 w-[1px] bg-[#1F2942]" />
+
+      <button
+        onClick={onToggleSnap}
+        title={snapToGrid ? 'Grid Snap ON (0.25m)' : 'Grid Snap OFF'}
+        className={`flex h-8 w-8 items-center justify-center rounded-lg transition-all ${
+          snapToGrid ? 'bg-[#00F0FF]/15 text-[#00F0FF]' : 'text-[#94A3B8] hover:bg-[#1F2942]'
+        }`}
+      >
+        <Magnet className="h-4 w-4" />
+      </button>
+
+      <button
+        onClick={onOpenCalibration}
+        title="Calibrate Floor Plan Scale"
+        className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[#00F0FF] hover:bg-[#00F0FF]/10"
+      >
+        <Scale className="h-3.5 w-3.5" />
+        <span className="hidden md:inline">Scale</span>
+      </button>
+
+      {underlayImage && (
         <button
-          onClick={toggleDetectionOverlay}
-          title={showDetectionOverlay ? "Hide AI Detection Overlay" : "Show AI Detection Overlay"}
-          className={`flex h-9 w-9 items-center justify-center rounded-lg transition-all ${
-            showDetectionOverlay
-              ? 'text-[#00F0FF] bg-[#00F0FF]/10'
-              : 'text-[#94A3B8] hover:bg-[#1F2942] hover:text-[#F1F5F9]'
-          }`}
+          onClick={toggleShowUnderlay}
+          title={showUnderlay ? 'Hide Underlay Plan' : 'Show Underlay Plan'}
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#1F2942] hover:text-white"
         >
-          {showDetectionOverlay ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+          {showUnderlay ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
         </button>
+      )}
 
-        <div className="mx-1 h-5 w-[1px] bg-[#1F2942]" />
+      <button
+        onClick={() => solveAllOverlaps()}
+        title="Run Zero-Overlap Geometry Solver"
+        className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[#10B981] hover:bg-[#10B981]/10"
+      >
+        <ShieldCheck className="h-3.5 w-3.5" />
+        <span className="hidden lg:inline">No-Overlap</span>
+      </button>
 
-        {/* Undo */}
-        <button
-          onClick={undo}
-          disabled={historyIndex <= 0}
-          title="Undo (Ctrl+Z)"
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#1F2942] hover:text-[#F1F5F9] transition-all disabled:opacity-30 disabled:hover:bg-transparent"
-        >
-          <Undo2 className="h-4 w-4" />
-        </button>
+      <div className="mx-0.5 h-5 w-[1px] bg-[#1F2942]" />
 
-        {/* Redo */}
-        <button
-          onClick={redo}
-          disabled={historyIndex >= history.length - 1}
-          title="Redo (Ctrl+Y)"
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#1F2942] hover:text-[#F1F5F9] transition-all disabled:opacity-30 disabled:hover:bg-transparent"
-        >
-          <Redo2 className="h-4 w-4" />
-        </button>
-
-        <div className="mx-1 h-5 w-[1px] bg-[#1F2942]" />
-
-        {/* Reset View */}
-        <button
-          onClick={onResetView}
-          title="Reset Canvas Center"
-          className="flex h-9 w-9 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#1F2942] hover:text-[#F1F5F9] transition-all"
-        >
-          <Maximize className="h-4 w-4" />
-        </button>
-      </div>
+      <button
+        onClick={undo}
+        disabled={historyIndex <= 0}
+        title="Undo"
+        className="flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#1F2942] disabled:opacity-30"
+      >
+        <Undo2 className="h-4 w-4" />
+      </button>
+      <button
+        onClick={redo}
+        disabled={historyIndex >= history.length - 1}
+        title="Redo"
+        className="flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#1F2942] disabled:opacity-30"
+      >
+        <Redo2 className="h-4 w-4" />
+      </button>
+      <button
+        onClick={onResetView}
+        title="Center View"
+        className="flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#1F2942] hover:text-white"
+      >
+        <Maximize className="h-4 w-4" />
+      </button>
     </div>
   );
 };

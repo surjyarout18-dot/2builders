@@ -3,63 +3,60 @@ export interface PointXZ {
   z: number;
 }
 
-export interface Point3D {
-  x: number;
-  y: number;
-  z: number;
-}
+export type WallType = 'exterior' | 'interior';
+export type DoorType = 'single' | 'double' | 'sliding';
+export type WindowType = 'casement' | 'sliding' | 'fixed' | 'picture';
+export type RoofType = 'gable' | 'hip' | 'shed' | 'flat';
+export type StairType = 'straight' | 'l_shaped' | 'u_shaped';
+export type ViewMode = 'split' | '2d' | '3d' | 'walkthrough';
+export type UnitSystem = 'metric' | 'imperial';
+export type LightingPreset = 'morning' | 'day' | 'golden' | 'night';
+
+export type CADTool =
+  | 'select'
+  | 'wall'
+  | 'rect_room'
+  | 'door'
+  | 'window'
+  | 'stair'
+  | 'column'
+  | 'measure';
 
 export interface Wall {
   id: string;
   floor_id: string;
   start: PointXZ;
   end: PointXZ;
-  thickness: number; // in meters (e.g. 0.20 for exterior, 0.15 for interior)
-  height: number;    // in meters (e.g. 2.80)
-  wall_type: 'exterior' | 'interior' | 'partition';
+  thickness: number;
+  height: number;
+  wall_type: WallType;
+  material_ext?: string;
+  material_int?: string;
   color?: string;
 }
 
 export interface Door {
   id: string;
   floor_id: string;
-  wall_id?: string;
+  wall_id?: string | null;
   position: PointXZ;
   width: number;
   height: number;
-  swing_direction: 'left' | 'right' | 'sliding' | 'double';
-  door_type: string;
+  swing_direction: 'left' | 'right';
+  door_type: DoorType;
+  material?: string;
 }
 
-export interface Window {
+export interface WindowItem {
   id: string;
   floor_id: string;
-  wall_id?: string;
+  wall_id?: string | null;
   position: PointXZ;
   width: number;
   height: number;
   sill_height: number;
-  window_type: 'casement' | 'sliding' | 'fixed';
-}
-
-export interface Stair {
-  id: string;
-  floor_id: string;
-  start: PointXZ;
-  end: PointXZ;
-  width: number;       // meters
-  height: number;      // rise in meters
-  risers_count: number;
-  stair_type: 'straight' | 'l_shape' | 'u_shape';
-}
-
-export interface Column {
-  id: string;
-  floor_id: string;
-  position: PointXZ;
-  radius_or_size: number; // meters width / diameter
-  height: number;         // meters
-  shape: 'square' | 'round';
+  window_type: WindowType;
+  frame_color?: string;
 }
 
 export interface Room {
@@ -72,40 +69,43 @@ export interface Room {
   polygon: PointXZ[];
   floor_material: string;
   wall_color: string;
-  ceiling_visible?: boolean;
 }
 
 export interface FurnitureItem {
   id: string;
   floor_id: string;
-  room_id?: string;
-  asset_id: string;
+  room_id?: string | null;
   name: string;
   category: string;
-  position: Point3D;
+  preset: string;
+  position: PointXZ;
   rotation_y: number;
-  dimensions: Point3D;
+  width: number;
+  depth: number;
+  height: number;
   color?: string;
 }
 
-export interface Roof {
-  roof_type: 'gable' | 'hip' | 'shed' | 'flat';
-  pitch: number;       // degrees slope
-  overhang: number;    // meters
-  thickness: number;   // meters
-  material: string;    // 'zinc_standing_seam' | 'terracotta_tile' | 'slate_shingle'
-  visible: boolean;
+export interface Stair {
+  id: string;
+  floor_id: string;
+  start: PointXZ;
+  end: PointXZ;
+  width: number;
+  height: number;
+  risers_count: number;
+  stair_type: StairType;
+  material?: string;
 }
 
-export interface Site {
-  plot_width: number;
-  plot_depth: number;
-  setback_front: number;
-  setback_rear: number;
-  setback_sides: number;
-  has_driveway: boolean;
-  has_garden: boolean;
-  has_boundary_wall: boolean;
+export interface Column {
+  id: string;
+  floor_id: string;
+  position: PointXZ;
+  radius_or_size: number;
+  height: number;
+  shape: 'square' | 'round';
+  material?: string;
 }
 
 export interface Floor {
@@ -116,11 +116,36 @@ export interface Floor {
   height: number;
   walls: Wall[];
   doors: Door[];
-  windows: Window[];
-  stairs?: Stair[];
-  columns?: Column[];
+  windows: WindowItem[];
   rooms: Room[];
   furniture: FurnitureItem[];
+  stairs: Stair[];
+  columns: Column[];
+}
+
+export interface Roof {
+  roof_type: RoofType;
+  pitch: number;
+  overhang: number;
+  thickness: number;
+  material: string;
+  visible: boolean;
+}
+
+export interface Site {
+  plot_width: number;
+  plot_depth: number;
+  has_driveway: boolean;
+  has_garden: boolean;
+  has_boundary_wall: boolean;
+}
+
+export interface Building {
+  total_floors: number;
+  default_height: number;
+  units: string;
+  roof: Roof;
+  site: Site;
 }
 
 export interface ScaleCalibration {
@@ -135,46 +160,41 @@ export interface VersionCheckpoint {
   name: string;
   timestamp: number;
   change_summary: string;
-  snapshot?: ArchitecturalModel;
 }
-
-export type UnitSystem = 'metric' | 'imperial';
 
 export interface ArchitecturalModel {
   schema_version: string;
   project_id: string;
   name: string;
   units: string;
-  unit_system?: UnitSystem;
-  building: {
-    total_floors: number;
-    default_height: number;
-    units: string;
-    roof?: Roof;
-    site?: Site;
-  };
-  floors: Floor[];
+  unit_system: UnitSystem;
+  building: Building;
   calibration: ScaleCalibration;
-  checkpoints?: VersionCheckpoint[];
-  metadata?: Record<string, any>;
+  floors: Floor[];
+  checkpoints: VersionCheckpoint[];
+  metadata?: Record<string, unknown>;
 }
-
-export type ViewMode = 'split' | '2d' | '3d' | 'walkthrough';
-export type CADTool =
-  | 'select'
-  | 'wall'
-  | 'door'
-  | 'window'
-  | 'room'
-  | 'rect_room'
-  | 'stair'
-  | 'column'
-  | 'dimension'
-  | 'calibrate'
-  | 'measure'
-  | 'furniture';
 
 export interface SelectedEntity {
   type: 'wall' | 'door' | 'window' | 'room' | 'furniture' | 'stair' | 'column' | null;
   id: string | null;
+}
+
+export interface PromptTemplate {
+  id: string;
+  category: '2D Floor Plan' | '3D Cutaway Plan' | 'House & Site Plan';
+  title: string;
+  bedrooms: number;
+  bathrooms: number;
+  area_sqm: number;
+  roof_type: RoofType;
+  prompt: string;
+}
+
+export interface OverlapReport {
+  merged_walls: number;
+  split_crossings: number;
+  opening_adjustments: number;
+  room_fixes: number;
+  furniture_fixes: number;
 }

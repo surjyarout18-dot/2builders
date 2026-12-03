@@ -1,2 +1,1 @@
-# backend/app/__init__.py
-
+"""2builders FastAPI application package."""

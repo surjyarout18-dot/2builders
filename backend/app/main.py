@@ -1,36 +1,27 @@
-"""
-Sketch2Space FastAPI Main Application.
-"""
+"""FastAPI entrypoint for 2builders."""
+import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from typing import Dict, Any
-from backend.app.api.endpoints import router as api_router
+from backend.app.api.endpoints import router
 
 app = FastAPI(
     title="2builders API",
-    description="AI-powered 2D architectural floor plan to editable 3D model conversion engine.",
-    version="1.0.0"
+    description="2D Floor Plan to Realistic Zero-Overlap 3D House Model API",
+    version="2.0.0",
 )
 
-# Enable CORS for local development and production
+origins = os.getenv("CORS_ORIGINS", "*").split(",")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[o.strip() for o in origins] if origins != ["*"] else ["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-app.include_router(api_router)
+app.include_router(router)
 
-@app.get("/health")
-@app.get("/api/health")
-@app.get("/api/v1/health")
-def health_check() -> Dict[str, Any]:
-    return {
-        "status": "ok",
-        "service": "2builders Engine",
-        "version": "1.0.0",
-        "free_forever": True
-    }
 
+@app.get("/")
+def root():
+    return {"name": "2builders", "status": "running", "docs": "/docs"}

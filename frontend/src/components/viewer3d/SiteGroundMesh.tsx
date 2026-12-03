@@ -1,58 +1,48 @@
 import React, { useMemo } from 'react';
-import * as THREE from 'three';
-import { Site } from '../../types/architectural';
+import { Floor, Site } from '../../types/architectural';
 
-interface SiteGroundMeshProps {
-  site?: Site;
-}
+export const SiteGroundMesh: React.FC<{ site: Site; groundFloor?: Floor }> = ({ site, groundFloor }) => {
+  const { center, footprint } = useMemo(() => {
+    const pts = groundFloor?.walls.flatMap((w) => [w.start, w.end]) || [];
+    if (pts.length === 0) {
+      return {
+        center: { x: 5, z: 4 },
+        footprint: { cx: 5, cz: 4, w: 10.6, d: 8.6 },
+      };
+    }
+    const minX = Math.min(...pts.map((p) => p.x));
+    const maxX = Math.max(...pts.map((p) => p.x));
+    const minZ = Math.min(...pts.map((p) => p.z));
+    const maxZ = Math.max(...pts.map((p) => p.z));
+    const cx = (minX + maxX) / 2;
+    const cz = (minZ + maxZ) / 2;
+    return {
+      center: { x: cx, z: cz },
+      footprint: { cx, cz, w: maxX - minX + 0.8, d: maxZ - minZ + 0.8 },
+    };
+  }, [groundFloor]);
 
-export const SiteGroundMesh: React.FC<SiteGroundMeshProps> = ({ site }) => {
-  if (!site) return null;
-
-  const w = site.plot_width || 22;
-  const d = site.plot_depth || 26;
-
-  const boxGeo = useMemo(() => new THREE.BoxGeometry(w, 0.4, d), [w, d]);
+  const plotW = Math.max(site.plot_width, footprint.w + 8);
+  const plotD = Math.max(site.plot_depth, footprint.d + 8);
 
   return (
-    <group position={[5, -0.05, 4]}>
-      {/* Lawn / Ground plane */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow position={[0, -0.02, 0]}>
-        <planeGeometry args={[w, d]} />
-        <meshStandardMaterial color="#142B24" roughness={0.9} />
+    <group>
+      {/* Architectural Foundation Plinth under house footprint */}
+      <mesh position={[footprint.cx, -0.075, footprint.cz]} receiveShadow>
+        <boxGeometry args={[footprint.w, 0.15, footprint.d]} />
+        <meshStandardMaterial color="#334155" roughness={0.85} />
       </mesh>
 
-      {/* Driveway */}
-      {site.has_driveway && (
-        <mesh
-          rotation={[-Math.PI / 2, 0, 0]}
-          position={[-w / 3.5, 0.01, d / 3]}
-          receiveShadow
-        >
-          <planeGeometry args={[4.0, d / 2]} />
-          <meshStandardMaterial color="#1E293B" roughness={0.7} />
-        </mesh>
-      )}
-
-      {/* Rear Patio / Decking */}
+      {/* Lawn Plot */}
       {site.has_garden && (
-        <mesh
-          rotation={[-Math.PI / 2, 0, 0]}
-          position={[1.5, 0.01, -d / 3.2]}
-          receiveShadow
-        >
-          <planeGeometry args={[7.0, 3.5]} />
-          <meshStandardMaterial color="#334155" roughness={0.6} />
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[center.x, -0.155, center.z]} receiveShadow>
+          <planeGeometry args={[plotW, plotD]} />
+          <meshStandardMaterial color="#243E2D" roughness={0.95} />
         </mesh>
       )}
 
-      {/* Boundary Perimeter Lines */}
-      {site.has_boundary_wall && (
-        <lineSegments position={[0, 0.2, 0]}>
-          <edgesGeometry args={[boxGeo]} />
-          <lineBasicMaterial color="#00F0FF" opacity={0.3} transparent />
-        </lineSegments>
-      )}
+      {/* Subtle architectural reference grid */}
+      <gridHelper args={[Math.max(40, Math.ceil(Math.max(plotW, plotD) * 1.4)), 48, '#334155', '#1E293B']} position={[center.x, -0.16, center.z]} />
     </group>
   );
 };

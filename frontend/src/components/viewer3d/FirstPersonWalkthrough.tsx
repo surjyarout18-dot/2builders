@@ -1,259 +1,138 @@
-import React, { useRef, useEffect } from 'react';
-import { useThree, useFrame } from '@react-three/fiber';
+import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { useFrame, useThree } from '@react-three/fiber';
+import { Door, Wall } from '../../types/architectural';
 import { useFloorPlanStore } from '../../store/useFloorPlanStore';
-import { Wall } from '../../types/architectural';
+import { isBlockedByWalls } from '../../utils/geometrySolver';
 
-interface FirstPersonWalkthroughProps {
+export const FirstPersonWalkthrough: React.FC<{
   walls: Wall[];
-  eyeHeight?: number;
-  speed?: number;
-}
-
-export const FirstPersonWalkthrough: React.FC<FirstPersonWalkthroughProps> = ({
-  walls,
-  eyeHeight = 1.65,
-  speed = 3.5
-}) => {
+  doors: Door[];
+  eyeHeight: number;
+}> = ({ walls, doors, eyeHeight }) => {
   const { camera, gl } = useThree();
   const {
     walkthroughPosition,
     setWalkthroughPosition,
-    autoTourTarget,
-    isAutoTouring,
-    nextTourRoom,
-    pauseAutoTour
+    walkthroughPath,
+    clearWalkthroughPath,
   } = useFloorPlanStore();
 
-  const keysPressed = useRef<{ [key: string]: boolean }>({});
-  const isMouseDown = useRef<boolean>(false);
-  const prevMousePos = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const euler = useRef(new THREE.Euler(0, 0, 0, 'YXZ'));
-  
-  // Initialize player position from store or reasonable default
-  const playerPos = useRef(
-    new THREE.Vector3(
-      walkthroughPosition?.x ?? 2.5,
-      eyeHeight,
-      walkthroughPosition?.z ?? 4.0
-    )
-  );
-
-  // Auto-tour panoramic room dwell timer
-  const dwellTimer = useRef<number>(0);
-  const lastSyncTime = useRef<number>(0);
+  const keys = useRef<Record<string, boolean>>({});
+  const yaw = useRef<number>(0);
+  const pitch = useRef<number>(0);
+  const dragging = useRef<boolean>(false);
+  const pathIdxRef = useRef<number>(0);
 
   useEffect(() => {
-    camera.position.set(playerPos.current.x, eyeHeight, playerPos.current.z);
-    
-    // Set initial orientation
-    if (walkthroughPosition?.angle !== undefined) {
-      euler.current.y = walkthroughPosition.angle;
-      camera.quaternion.setFromEuler(euler.current);
-    }
+    camera.position.set(walkthroughPosition.x, eyeHeight, walkthroughPosition.z);
+  }, [camera, eyeHeight]);
 
+  useEffect(() => {
+    pathIdxRef.current = 0;
+  }, [walkthroughPath]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      keysPressed.current[e.code] = true;
-      // If user starts driving manually with WASD or arrows, pause auto tour
+      keys.current[e.code] = true;
       if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
-        if (useFloorPlanStore.getState().isAutoTouring) {
-          pauseAutoTour();
-        }
+        clearWalkthroughPath();
       }
     };
-
     const onKeyUp = (e: KeyboardEvent) => {
-      keysPressed.current[e.code] = false;
+      keys.current[e.code] = false;
     };
-
-    const onMouseDown = (e: MouseEvent) => {
-      isMouseDown.current = true;
-      prevMousePos.current = { x: e.clientX, y: e.clientY };
+    const onMouseDown = () => {
+      dragging.current = true;
     };
-
     const onMouseUp = () => {
-      isMouseDown.current = false;
+      dragging.current = false;
     };
-
     const onMouseMove = (e: MouseEvent) => {
-      if (!isMouseDown.current) return;
-      const dx = e.clientX - prevMousePos.current.x;
-      const dy = e.clientY - prevMousePos.current.y;
-      prevMousePos.current = { x: e.clientX, y: e.clientY };
-
-      euler.current.setFromQuaternion(camera.quaternion);
-      euler.current.y -= dx * 0.003;
-      euler.current.x -= dy * 0.003;
-      // Clamp vertical look angle
-      euler.current.x = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, euler.current.x));
-      camera.quaternion.setFromEuler(euler.current);
+      if (!dragging.current && document.pointerLockElement !== gl.domElement) return;
+      yaw.current -= e.movementX * 0.0025;
+      pitch.current = Math.max(-1.1, Math.min(1.1, pitch.current - e.movementY * 0.0025));
     };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
-    const dom = gl.domElement;
-    dom.addEventListener('mousedown', onMouseDown);
+    gl.domElement.addEventListener('mousedown', onMouseDown);
     window.addEventListener('mouseup', onMouseUp);
     window.addEventListener('mousemove', onMouseMove);
-
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
-      dom.removeEventListener('mousedown', onMouseDown);
+      gl.domElement.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('mouseup', onMouseUp);
       window.removeEventListener('mousemove', onMouseMove);
     };
-  }, [camera, gl, eyeHeight, pauseAutoTour]);
-
-  // Wall collision check helper
-  const checkCollision = (px: number, pz: number, radius: number = 0.35): boolean => {
-    for (const w of walls) {
-      const x1 = w.start.x, z1 = w.start.z;
-      const x2 = w.end.x, z2 = w.end.z;
-      const dx = x2 - x1;
-      const dz = z2 - z1;
-      const lenSq = dx * dx + dz * dz;
-      if (lenSq === 0) continue;
-
-      let t = ((px - x1) * dx + (pz - z1) * dz) / lenSq;
-      t = Math.max(0, Math.min(1, t));
-      const closestX = x1 + t * dx;
-      const closestZ = z1 + t * dz;
-
-      const distSq = (px - closestX) * (px - closestX) + (pz - closestZ) * (pz - closestZ);
-      if (distSq < radius * radius) {
-        return true; // Collision detected
-      }
-    }
-    return false;
-  };
+  }, [gl, clearWalkthroughPath]);
 
   useFrame((_, delta) => {
-    const moveDist = speed * delta;
-    let moved = false;
+    const dt = Math.min(0.06, delta);
+    const euler = new THREE.Euler(pitch.current, yaw.current, 0, 'YXZ');
+    camera.quaternion.setFromEuler(euler);
 
-    // 1. Check if user is actively driving manually
-    const isManualInput =
-      keysPressed.current['KeyW'] ||
-      keysPressed.current['ArrowUp'] ||
-      keysPressed.current['KeyS'] ||
-      keysPressed.current['ArrowDown'] ||
-      keysPressed.current['KeyA'] ||
-      keysPressed.current['ArrowLeft'] ||
-      keysPressed.current['KeyD'] ||
-      keysPressed.current['ArrowRight'];
-
-    if (isManualInput) {
-      // Clear target if user intervenes manually
-      if (autoTourTarget) {
-        useFloorPlanStore.setState({ autoTourTarget: null });
-      }
-
-      const forward = new THREE.Vector3();
-      camera.getWorldDirection(forward);
-      forward.y = 0;
-      forward.normalize();
-
-      const right = new THREE.Vector3();
-      right.crossVectors(camera.up, forward).negate().normalize();
-
-      const moveVector = new THREE.Vector3(0, 0, 0);
-
-      if (keysPressed.current['KeyW'] || keysPressed.current['ArrowUp']) {
-        moveVector.add(forward.clone().multiplyScalar(moveDist));
-      }
-      if (keysPressed.current['KeyS'] || keysPressed.current['ArrowDown']) {
-        moveVector.add(forward.clone().multiplyScalar(-moveDist));
-      }
-      if (keysPressed.current['KeyA'] || keysPressed.current['ArrowLeft']) {
-        moveVector.add(right.clone().multiplyScalar(-moveDist));
-      }
-      if (keysPressed.current['KeyD'] || keysPressed.current['ArrowRight']) {
-        moveVector.add(right.clone().multiplyScalar(moveDist));
-      }
-
-      if (moveVector.lengthSq() > 0) {
-        const proposedX = playerPos.current.x + moveVector.x;
-        const proposedZ = playerPos.current.z + moveVector.z;
-
-        // Slide along walls if collision on one axis
-        if (!checkCollision(proposedX, playerPos.current.z)) {
-          playerPos.current.x = proposedX;
-          moved = true;
-        }
-        if (!checkCollision(playerPos.current.x, proposedZ)) {
-          playerPos.current.z = proposedZ;
-          moved = true;
-        }
-      }
-    } else if (autoTourTarget) {
-      // 2. Smooth Auto-Navigation / Auto-Tour Gliding
-      const dx = autoTourTarget.x - playerPos.current.x;
-      const dz = autoTourTarget.z - playerPos.current.z;
+    // 1. Tap-to-navigate automatic doorway walking
+    if (walkthroughPath.length > 0 && pathIdxRef.current < walkthroughPath.length) {
+      const target = walkthroughPath[pathIdxRef.current];
+      const dx = target.x - camera.position.x;
+      const dz = target.z - camera.position.z;
       const dist = Math.hypot(dx, dz);
-
-      if (dist > 0.18) {
-        // Dwell reset while travelling
-        dwellTimer.current = 0;
-
-        const navSpeed = speed * 1.25;
-        const step = Math.min(dist, navSpeed * delta);
-        const dirX = dx / dist;
-        const dirZ = dz / dist;
-
-        playerPos.current.x += dirX * step;
-        playerPos.current.z += dirZ * step;
-        moved = true;
-
-        // Smoothly orient camera towards travel direction
-        const targetYaw = Math.atan2(dirX, dirZ);
-        let angleDiff = (targetYaw - euler.current.y) % (Math.PI * 2);
-        if (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
-        if (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
-
-        euler.current.y += angleDiff * Math.min(1.0, delta * 3.5);
-        euler.current.x = THREE.MathUtils.lerp(euler.current.x, 0, delta * 3.0);
-        camera.quaternion.setFromEuler(euler.current);
+      if (dist < 0.2) {
+        pathIdxRef.current += 1;
+        if (pathIdxRef.current >= walkthroughPath.length) {
+          clearWalkthroughPath();
+        }
       } else {
-        // Target reached!
-        if (isAutoTouring) {
-          // Perform smooth 360-degree panoramic inspection of the room
-          dwellTimer.current += delta;
-          euler.current.y += delta * 0.45; // Gentle cinematic pan
-          camera.quaternion.setFromEuler(euler.current);
-
-          // After 3.5 seconds of panoramic viewing, transition to next room
-          if (dwellTimer.current >= 3.5) {
-            dwellTimer.current = 0;
-            nextTourRoom();
-          }
+        const step = Math.min(dist, 3.2 * dt);
+        const nx = camera.position.x + (dx / dist) * step;
+        const nz = camera.position.z + (dz / dist) * step;
+        // Smoothly face direction of travel
+        const desiredYaw = Math.atan2(-dx, -dz);
+        yaw.current = THREE.MathUtils.lerp(yaw.current, desiredYaw, 0.1);
+        if (!isBlockedByWalls(nx, nz, walls, doors, 0.16)) {
+          camera.position.x = nx;
+          camera.position.z = nz;
+          setWalkthroughPosition({ x: nx, y: eyeHeight, z: nz });
         } else {
-          // One-off navigation point reached
-          useFloorPlanStore.setState({ autoTourTarget: null });
+          // Advance waypoint if edge blocked
+          pathIdxRef.current += 1;
         }
       }
+      camera.position.y = eyeHeight;
+      return;
     }
 
-    // Apply updated position to camera
-    camera.position.x = playerPos.current.x;
-    camera.position.z = playerPos.current.z;
+    // 2. Manual WASD / Arrow movement with doorway pass-through + wall sliding
+    const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw.current);
+    const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw.current);
+    const move = new THREE.Vector3();
+
+    if (keys.current['KeyW'] || keys.current['ArrowUp']) move.add(forward);
+    if (keys.current['KeyS'] || keys.current['ArrowDown']) move.sub(forward);
+    if (keys.current['KeyD'] || keys.current['ArrowRight']) move.add(right);
+    if (keys.current['KeyA'] || keys.current['ArrowLeft']) move.sub(right);
+
+    if (move.lengthSq() > 0) {
+      move.normalize().multiplyScalar(3.5 * dt);
+      let nextX = camera.position.x;
+      let nextZ = camera.position.z;
+
+      if (!isBlockedByWalls(nextX + move.x, nextZ, walls, doors, 0.18)) {
+        nextX += move.x;
+      }
+      if (!isBlockedByWalls(nextX, nextZ + move.z, walls, doors, 0.18)) {
+        nextZ += move.z;
+      }
+
+      if (nextX !== camera.position.x || nextZ !== camera.position.z) {
+        camera.position.x = nextX;
+        camera.position.z = nextZ;
+        setWalkthroughPosition({ x: nextX, y: eyeHeight, z: nextZ });
+      }
+    }
     camera.position.y = eyeHeight;
-
-    // 3. Sync player position and direction to store for Minimap HUD
-    const now = performance.now();
-    if (now - lastSyncTime.current > 33) { // ~30 fps sync
-      lastSyncTime.current = now;
-      const forwardDir = new THREE.Vector3();
-      camera.getWorldDirection(forwardDir);
-      // Horizontal heading in radians
-      const heading = Math.atan2(forwardDir.x, forwardDir.z);
-
-      setWalkthroughPosition({
-        x: playerPos.current.x,
-        z: playerPos.current.z,
-        angle: heading
-      });
-    }
   });
 
   return null;

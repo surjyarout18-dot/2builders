@@ -1,159 +1,121 @@
 import React, { useMemo } from 'react';
 import * as THREE from 'three';
-import { useFloorPlanStore } from '../../store/useFloorPlanStore';
-import { Roof, Floor } from '../../types/architectural';
+import { Floor, Roof } from '../../types/architectural';
 
 interface ParametricRoofMeshProps {
-  roof: Roof;
   topFloor: Floor;
+  roof: Roof;
 }
 
-export const ParametricRoofMesh: React.FC<ParametricRoofMeshProps> = ({ roof, topFloor }) => {
-  if (!roof.visible) return null;
-
-  const walls = topFloor.walls || [];
-  if (walls.length === 0) return null;
-
-  // Compute building footprint bounding box
-  const { minX, maxX, minZ, maxZ } = useMemo(() => {
-    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    walls.forEach((w) => {
-      x0 = Math.min(x0, w.start.x, w.end.x);
-      x1 = Math.max(x1, w.start.x, w.end.x);
-      z0 = Math.min(z0, w.start.z, w.end.z);
-      z1 = Math.max(z1, w.start.z, w.end.z);
-    });
-    return { minX: x0, maxX: x1, minZ: z0, maxZ: z1 };
-  }, [walls]);
-
-  const overhang = roof.overhang || 0.45;
-  const x0 = minX - overhang;
-  const x1 = maxX + overhang;
-  const z0 = minZ - overhang;
-  const z1 = maxZ + overhang;
-  const w = x1 - x0;
-  const d = z1 - z0;
-  const baseElevation = topFloor.elevation + topFloor.height;
-
-  // Material color
-  const materialColor = useMemo(() => {
-    switch (roof.material) {
-      case 'terracotta_tile': return '#9A3412';
-      case 'slate_shingle': return '#1E293B';
-      case 'zinc_standing_seam':
-      default: return '#334155';
-    }
-  }, [roof.material]);
-
-  // Generate parametric roof geometry
+export const ParametricRoofMesh: React.FC<ParametricRoofMeshProps> = ({ topFloor, roof }) => {
   const geometry = useMemo(() => {
-    const geo = new THREE.BufferGeometry();
-    const pitchRad = ((roof.pitch || 25) * Math.PI) / 180;
-    const rise = (w / 2) * Math.tan(pitchRad);
+    if (!roof.visible) return null;
+    const pts = topFloor.walls.flatMap((w) => [w.start, w.end]);
+    if (pts.length === 0) return null;
+
+    const minX = Math.min(...pts.map((p) => p.x)) - roof.overhang;
+    const maxX = Math.max(...pts.map((p) => p.x)) + roof.overhang;
+    const minZ = Math.min(...pts.map((p) => p.z)) - roof.overhang;
+    const maxZ = Math.max(...pts.map((p) => p.z)) + roof.overhang;
+
+    const baseY = topFloor.elevation + topFloor.height;
+    const spanX = maxX - minX;
+    const spanZ = maxZ - minZ;
+    const pitchRad = THREE.MathUtils.degToRad(Math.max(5, Math.min(45, roof.pitch)));
 
     const positions: number[] = [];
-    const uvs: number[] = [];
+    const pushTri = (a: number[], b: number[], c: number[]) => {
+      positions.push(...a, ...b, ...c);
+    };
 
-    if (roof.roof_type === 'gable') {
-      const midX = (x0 + x1) / 2;
-      const ridgeY = baseElevation + rise;
+    const c0 = [minX, baseY, minZ];
+    const c1 = [maxX, baseY, minZ];
+    const c2 = [maxX, baseY, maxZ];
+    const c3 = [minX, baseY, maxZ];
 
-      // Left Slope (2 triangles)
-      // v1: (x0, baseElevation, z0), v2: (midX, ridgeY, z0), v3: (x0, baseElevation, z1)
-      // v4: (midX, ridgeY, z0), v5: (midX, ridgeY, z1), v6: (x0, baseElevation, z1)
-      positions.push(
-        x0, baseElevation, z0,
-        midX, ridgeY, z0,
-        x0, baseElevation, z1,
-
-        midX, ridgeY, z0,
-        midX, ridgeY, z1,
-        x0, baseElevation, z1,
-
-        // Right Slope (2 triangles)
-        midX, ridgeY, z0,
-        x1, baseElevation, z0,
-        midX, ridgeY, z1,
-
-        x1, baseElevation, z0,
-        x1, baseElevation, z1,
-        midX, ridgeY, z1,
-
-        // Front Gable Wall (z0)
-        x0, baseElevation, z0,
-        x1, baseElevation, z0,
-        midX, ridgeY, z0,
-
-        // Rear Gable Wall (z1)
-        x0, baseElevation, z1,
-        midX, ridgeY, z1,
-        x1, baseElevation, z1
-      );
-    } else if (roof.roof_type === 'hip') {
-      const midX = (x0 + x1) / 2;
-      const midZ = (z0 + z1) / 2;
-      const ridgeY = baseElevation + rise;
-
-      positions.push(
-        // Front face
-        x0, baseElevation, z0,
-        x1, baseElevation, z0,
-        midX, ridgeY, midZ,
-
-        // Right face
-        x1, baseElevation, z0,
-        x1, baseElevation, z1,
-        midX, ridgeY, midZ,
-
-        // Rear face
-        x1, baseElevation, z1,
-        x0, baseElevation, z1,
-        midX, ridgeY, midZ,
-
-        // Left face
-        x0, baseElevation, z1,
-        x0, baseElevation, z0,
-        midX, ridgeY, midZ
-      );
+    if (roof.roof_type === 'flat') {
+      const topY = baseY + roof.thickness;
+      const t0 = [minX, topY, minZ];
+      const t1 = [maxX, topY, minZ];
+      const t2 = [maxX, topY, maxZ];
+      const t3 = [minX, topY, maxZ];
+      pushTri(t0, t2, t1);
+      pushTri(t0, t3, t2);
+      // Fascia sides
+      pushTri(c0, c1, t1); pushTri(c0, t1, t0);
+      pushTri(c1, c2, t2); pushTri(c1, t2, t1);
+      pushTri(c2, c3, t3); pushTri(c2, t3, t2);
+      pushTri(c3, c0, t0); pushTri(c3, t0, t3);
     } else if (roof.roof_type === 'shed') {
-      // Mono-pitch sloping from z0 (high) to z1 (low)
-      const highY = baseElevation + rise;
-      const lowY = baseElevation;
-
-      positions.push(
-        x0, highY, z0,
-        x1, highY, z0,
-        x0, lowY, z1,
-
-        x1, highY, z0,
-        x1, lowY, z1,
-        x0, lowY, z1
-      );
+      const highY = baseY + Math.tan(pitchRad) * spanZ * 0.65;
+      const h0 = [minX, highY, minZ];
+      const h1 = [maxX, highY, minZ];
+      pushTri(h0, c2, h1);
+      pushTri(h0, c3, c2);
+      // Gable cheeks
+      pushTri(c0, h0, c3);
+      pushTri(c1, c2, h1);
+      pushTri(c0, c1, h1);
+      pushTri(c0, h1, h0);
+    } else if (roof.roof_type === 'hip') {
+      const inset = Math.min(spanX, spanZ) * 0.42;
+      const peakY = baseY + Math.tan(pitchRad) * (Math.min(spanX, spanZ) * 0.5);
+      if (spanX >= spanZ) {
+        const rl = [minX + inset, peakY, (minZ + maxZ) / 2];
+        const rr = [maxX - inset, peakY, (minZ + maxZ) / 2];
+        pushTri(c0, rr, rl); pushTri(c0, c1, rr);
+        pushTri(c3, rl, rr); pushTri(c3, rr, c2);
+        pushTri(c0, rl, c3); pushTri(c1, c2, rr);
+      } else {
+        const rt = [(minX + maxX) / 2, peakY, minZ + inset];
+        const rb = [(minX + maxX) / 2, peakY, maxZ - inset];
+        pushTri(c0, rb, c3); pushTri(c0, rt, rb);
+        pushTri(c1, rb, rt); pushTri(c1, c2, rb);
+        pushTri(c0, c1, rt); pushTri(c3, rb, c2);
+      }
     } else {
-      // Flat roof with subtle parapet border
-      const flatY = baseElevation + 0.15;
-      positions.push(
-        x0, flatY, z0,
-        x1, flatY, z0,
-        x0, flatY, z1,
-
-        x1, flatY, z0,
-        x1, flatY, z1,
-        x0, flatY, z1
-      );
+      // gable
+      if (spanX >= spanZ) {
+        const peakY = baseY + Math.tan(pitchRad) * (spanZ / 2);
+        const rl = [minX, peakY, (minZ + maxZ) / 2];
+        const rr = [maxX, peakY, (minZ + maxZ) / 2];
+        pushTri(c0, rr, rl); pushTri(c0, c1, rr);
+        pushTri(c3, rl, rr); pushTri(c3, rr, c2);
+        // End gable triangles
+        pushTri(c0, rl, c3);
+        pushTri(c1, c2, rr);
+      } else {
+        const peakY = baseY + Math.tan(pitchRad) * (spanX / 2);
+        const rt = [(minX + maxX) / 2, peakY, minZ];
+        const rb = [(minX + maxX) / 2, peakY, maxZ];
+        pushTri(c0, rb, c3); pushTri(c0, rt, rb);
+        pushTri(c1, rb, rt); pushTri(c1, c2, rb);
+        pushTri(c0, c1, rt);
+        pushTri(c3, rb, c2);
+      }
     }
 
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.computeVertexNormals();
-    return geo;
-  }, [roof, x0, x1, z0, z1, w, baseElevation]);
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geom.computeVertexNormals();
+    return geom;
+  }, [topFloor, roof]);
+
+  if (!roof.visible || !geometry) return null;
+
+  const colorMap: Record<string, string> = {
+    slate_shingle: '#334155',
+    terracotta: '#B4533C',
+    zinc_standing_seam: '#475569',
+    timber_shingle: '#785134',
+  };
 
   return (
     <mesh geometry={geometry} castShadow receiveShadow>
       <meshStandardMaterial
-        color={materialColor}
-        roughness={0.4}
-        metalness={0.2}
+        color={colorMap[roof.material] || '#334155'}
+        roughness={0.58}
+        metalness={0.22}
         side={THREE.DoubleSide}
       />
     </mesh>

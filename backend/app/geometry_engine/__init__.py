@@ -1,1 +1,1 @@
-# backend/app/geometry_engine/__init__.py
+"""2builders computational geometry and 3D mesh generation engine."""

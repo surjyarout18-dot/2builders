@@ -2,27 +2,17 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  body {
-    background-color: #0A0D14;
-    color: #F1F5F9;
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  }
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: #0A0D14;
+  color: #F1F5F9;
 }
 
-/* Custom scrollbars for CAD panels */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
 }
-::-webkit-scrollbar-track {
-  background: #0A0D14;
-}
-::-webkit-scrollbar-thumb {
-  background: #1F2942;
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #00F0FF;
-}
-

@@ -1,287 +1,167 @@
-"""
-GLTF 2.0 Binary (GLB) & Wavefront OBJ Exporter Engine.
-Packages parametric building meshes into industry-standard 3D formats without external CLI dependencies.
-"""
-import struct
+"""Pure-Python binary glTF (.glb) and Wavefront (.obj) exporter for 2builders."""
 import json
-from typing import List, Dict, Any, Tuple
-from backend.app.schemas import WallSchema, RoomSchema, DoorSchema, WindowSchema
+import struct
+from typing import Dict, Any, List
+from backend.app.schemas import ArchitecturalModel
 from backend.app.geometry_engine.mesh_generator import MeshGenerator
+from backend.app.geometry_engine.roof_generator import generate_roof_mesh
 
-def export_model_to_glb(
-    walls: List[WallSchema],
-    rooms: List[RoomSchema] = [],
-    doors: List[DoorSchema] = [],
-    windows: List[WindowSchema] = []
-) -> bytes:
-    """
-    Exports architectural model into self-contained binary glTF 2.0 (.glb) format.
-    """
-    generator = MeshGenerator()
-    
-    # Aggregate all geometry
-    # Each sub-mesh will have vertices, normals, indices, and material
-    submeshes = []
 
-    # 1. Walls
-    for wall in walls:
-        m = generator.generate_wall_mesh(wall, doors, windows, all_walls=walls)
-        if len(m["vertices"]) > 0:
-            submeshes.append({
-                "name": f"Wall_{wall.id}",
-                "vertices": m["vertices"],
-                "normals": m["normals"],
-                "indices": m["indices"],
-                "color": [0.85, 0.88, 0.92, 1.0],
-                "roughness": 0.8,
-                "metallic": 0.1
-            })
+def _append_mesh_to_buffers(
+    mesh: Dict[str, Any],
+    all_positions: List[float],
+    all_normals: List[float],
+    all_indices: List[int],
+) -> None:
+    verts = mesh.get("vertices", [])
+    norms = mesh.get("normals", [])
+    inds = mesh.get("indices", [])
+    if not verts or not inds:
+        return
+    base_vertex = len(all_positions) // 3
+    for v in verts:
+        all_positions.extend([float(v[0]), float(v[1]), float(v[2])])
+    for n in norms:
+        all_normals.extend([float(n[0]), float(n[1]), float(n[2])])
+    for idx in inds:
+        all_indices.append(base_vertex + int(idx))
 
-    # 2. Floors
-    for room in rooms:
-        m = generator.generate_floor_mesh(room, elevation=0.0)
-        if len(m["vertices"]) > 0:
-            submeshes.append({
-                "name": f"Floor_{room.id}",
-                "vertices": m["vertices"],
-                "normals": m["normals"],
-                "indices": m["indices"],
-                "color": [0.72, 0.65, 0.55, 1.0],  # Warm architectural oak tone
-                "roughness": 0.6,
-                "metallic": 0.05
-            })
 
-    # If no meshes exist, add a fallback ground slab
-    if not submeshes:
-        submeshes.append({
-            "name": "Ground",
-            "vertices": [[-5.0, 0.0, -5.0], [5.0, 0.0, -5.0], [5.0, 0.0, 5.0], [-5.0, 0.0, 5.0]],
-            "normals": [[0.0, 1.0, 0.0], [0.0, 1.0, 0.0], [0.0, 1.0, 0.0], [0.0, 1.0, 0.0]],
-            "indices": [0, 1, 2, 0, 2, 3],
-            "color": [0.5, 0.5, 0.5, 1.0],
-            "roughness": 0.9,
-            "metallic": 0.0
-        })
+def export_model_to_glb(model: ArchitecturalModel) -> bytes:
+    """Exports an ArchitecturalModel to binary glTF 2.0 (.glb) in memory."""
+    gen = MeshGenerator()
+    positions: List[float] = []
+    normals: List[float] = []
+    indices: List[int] = []
 
-    # Pack binary buffer
-    bin_data = bytearray()
-    buffer_views = []
-    accessors = []
-    meshes_json = []
-    materials_json = []
-    nodes_json = []
+    for floor in model.floors:
+        for wall in floor.walls:
+            m = gen.generate_wall_mesh(wall, floor.doors, floor.windows, floor.walls, floor.elevation)
+            _append_mesh_to_buffers(m, positions, normals, indices)
+        for room in floor.rooms:
+            rm = gen.generate_room_floor_mesh(room, floor.elevation)
+            _append_mesh_to_buffers(rm, positions, normals, indices)
 
-    for idx, sm in enumerate(submeshes):
-        # 1. Material
-        mat_idx = len(materials_json)
-        materials_json.append({
-            "name": f"Mat_{sm['name']}",
-            "pbrMetallicRoughness": {
-                "baseColorFactor": sm["color"],
-                "roughnessFactor": sm["roughness"],
-                "metallicFactor": sm["metallic"]
-            },
-            "doubleSided": True
-        })
+    if model.building.roof.visible and model.floors:
+        roof_m = generate_roof_mesh(model.floors[-1], model.building.roof)
+        _append_mesh_to_buffers(roof_m, positions, normals, indices)
 
-        # 2. Position attribute (VEC3, FLOAT)
-        pos_offset = len(bin_data)
-        min_v = [float("inf"), float("inf"), float("inf")]
-        max_v = [float("-inf"), float("-inf"), float("-inf")]
-        for v in sm["vertices"]:
-            bin_data.extend(struct.pack("<fff", v[0], v[1], v[2]))
-            for k in range(3):
-                min_v[k] = min(min_v[k], v[k])
-                max_v[k] = max(max_v[k], v[k])
-        pos_len = len(bin_data) - pos_offset
-        # Pad to 4 bytes
-        while len(bin_data) % 4 != 0:
-            bin_data.append(0)
+    if not positions or not indices:
+        positions = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+        normals = [0.0, 1.0, 0.0] * 3
+        indices = [0, 1, 2]
 
-        pos_bv_idx = len(buffer_views)
-        buffer_views.append({
-            "buffer": 0,
-            "byteOffset": pos_offset,
-            "byteLength": pos_len,
-            "target": 34962 # ARRAY_BUFFER
-        })
+    vertex_count = len(positions) // 3
+    xs = positions[0::3]
+    ys = positions[1::3]
+    zs = positions[2::3]
+    pos_min = [min(xs), min(ys), min(zs)]
+    pos_max = [max(xs), max(ys), max(zs)]
 
-        pos_acc_idx = len(accessors)
-        accessors.append({
-            "bufferView": pos_bv_idx,
-            "byteOffset": 0,
-            "componentType": 5126, # FLOAT
-            "count": len(sm["vertices"]),
-            "type": "VEC3",
-            "min": min_v,
-            "max": max_v
-        })
+    pos_bytes = struct.pack(f"<{len(positions)}f", *positions)
+    norm_bytes = struct.pack(f"<{len(normals)}f", *normals)
+    idx_bytes = struct.pack(f"<{len(indices)}I", *indices)
 
-        # 3. Normal attribute (VEC3, FLOAT)
-        norm_offset = len(bin_data)
-        for n in sm["normals"]:
-            bin_data.extend(struct.pack("<fff", n[0], n[1], n[2]))
-        norm_len = len(bin_data) - norm_offset
-        while len(bin_data) % 4 != 0:
-            bin_data.append(0)
+    bin_blob = pos_bytes + norm_bytes + idx_bytes
+    while len(bin_blob) % 4 != 0:
+        bin_blob += b"\x00"
 
-        norm_bv_idx = len(buffer_views)
-        buffer_views.append({
-            "buffer": 0,
-            "byteOffset": norm_offset,
-            "byteLength": norm_len,
-            "target": 34962
-        })
-
-        norm_acc_idx = len(accessors)
-        accessors.append({
-            "bufferView": norm_bv_idx,
-            "byteOffset": 0,
-            "componentType": 5126,
-            "count": len(sm["normals"]),
-            "type": "VEC3"
-        })
-
-        # 4. Indices (SCALAR, UNSIGNED_INT)
-        idx_offset = len(bin_data)
-        for i in sm["indices"]:
-            bin_data.extend(struct.pack("<I", i))
-        idx_len = len(bin_data) - idx_offset
-        while len(bin_data) % 4 != 0:
-            bin_data.append(0)
-
-        idx_bv_idx = len(buffer_views)
-        buffer_views.append({
-            "buffer": 0,
-            "byteOffset": idx_offset,
-            "byteLength": idx_len,
-            "target": 34963 # ELEMENT_ARRAY_BUFFER
-        })
-
-        idx_acc_idx = len(accessors)
-        accessors.append({
-            "bufferView": idx_bv_idx,
-            "byteOffset": 0,
-            "componentType": 5125, # UNSIGNED_INT
-            "count": len(sm["indices"]),
-            "type": "SCALAR"
-        })
-
-        # Mesh JSON
-        mesh_idx = len(meshes_json)
-        meshes_json.append({
-            "name": sm["name"],
-            "primitives": [{
-                "attributes": {
-                    "POSITION": pos_acc_idx,
-                    "NORMAL": norm_acc_idx
-                },
-                "indices": idx_acc_idx,
-                "material": mat_idx
-            }]
-        })
-
-        # Node
-        node_idx = len(nodes_json)
-        nodes_json.append({
-            "name": sm["name"],
-            "mesh": mesh_idx
-        })
-
-    # glTF JSON manifest
-    gltf_dict = {
-        "asset": {"version": "2.0", "generator": "Sketch2Space Engine"},
+    gltf = {
+        "asset": {"version": "2.0", "generator": "2builders GLB Exporter"},
         "scene": 0,
-        "scenes": [{"nodes": list(range(len(nodes_json)))}],
-        "nodes": nodes_json,
-        "meshes": meshes_json,
-        "materials": materials_json,
-        "accessors": accessors,
-        "bufferViews": buffer_views,
-        "buffers": [{"byteLength": len(bin_data)}]
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0, "name": model.name}],
+        "meshes": [
+            {
+                "primitives": [
+                    {
+                        "attributes": {"POSITION": 0, "NORMAL": 1},
+                        "indices": 2,
+                        "material": 0,
+                    }
+                ]
+            }
+        ],
+        "materials": [
+            {
+                "name": "ArchitecturalDefault",
+                "pbrMetallicRoughness": {
+                    "baseColorFactor": [0.92, 0.94, 0.96, 1.0],
+                    "metallicFactor": 0.05,
+                    "roughnessFactor": 0.78,
+                },
+            }
+        ],
+        "buffers": [{"byteLength": len(bin_blob)}],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": 0, "byteLength": len(pos_bytes), "target": 34962},
+            {"buffer": 0, "byteOffset": len(pos_bytes), "byteLength": len(norm_bytes), "target": 34962},
+            {
+                "buffer": 0,
+                "byteOffset": len(pos_bytes) + len(norm_bytes),
+                "byteLength": len(idx_bytes),
+                "target": 34963,
+            },
+        ],
+        "accessors": [
+            {
+                "bufferView": 0,
+                "componentType": 5126,
+                "count": vertex_count,
+                "type": "VEC3",
+                "min": pos_min,
+                "max": pos_max,
+            },
+            {"bufferView": 1, "componentType": 5126, "count": vertex_count, "type": "VEC3"},
+            {"bufferView": 2, "componentType": 5125, "count": len(indices), "type": "SCALAR"},
+        ],
     }
 
-    json_str = json.dumps(gltf_dict, separators=(",", ":"))
-    json_bytes = json_str.encode("utf-8")
-    # Pad JSON to 4-byte boundary with spaces (0x20)
+    json_bytes = json.dumps(gltf, separators=(",", ":")).encode("utf-8")
     while len(json_bytes) % 4 != 0:
         json_bytes += b" "
 
-    # Total file size = 12 (header) + 8 (json chunk header) + len(json_bytes) + 8 (bin chunk header) + len(bin_data)
-    total_length = 12 + 8 + len(json_bytes) + 8 + len(bin_data)
+    total_len = 12 + 8 + len(json_bytes) + 8 + len(bin_blob)
+    header = struct.pack("<III", 0x46546C67, 2, total_len)
+    json_chunk = struct.pack("<II", len(json_bytes), 0x4E4F534A) + json_bytes
+    bin_chunk = struct.pack("<II", len(bin_blob), 0x004E4942) + bin_blob
+    return header + json_chunk + bin_chunk
 
-    # Pack binary GLB
-    # Header: magic (glTF = 0x46546C67), version (2), total_length
-    glb_out = bytearray()
-    glb_out.extend(struct.pack("<4sII", b"glTF", 2, total_length))
 
-    # Chunk 0: JSON (type = 0x4E4F534A 'JSON')
-    glb_out.extend(struct.pack("<II", len(json_bytes), 0x4E4F534A))
-    glb_out.extend(json_bytes)
+def export_model_to_obj(model: ArchitecturalModel) -> str:
+    """Exports an ArchitecturalModel to Wavefront OBJ format."""
+    gen = MeshGenerator()
+    lines: List[str] = [f"# 2builders Export: {model.name}"]
+    v_offset = 1
 
-    # Chunk 1: BIN (type = 0x004E4942 'BIN\0')
-    glb_out.extend(struct.pack("<II", len(bin_data), 0x004E4942))
-    glb_out.extend(bin_data)
+    for floor in model.floors:
+        lines.append(f"g {floor.id}")
+        for wall in floor.walls:
+            m = gen.generate_wall_mesh(wall, floor.doors, floor.windows, floor.walls, floor.elevation)
+            verts = m["vertices"]
+            inds = m["indices"]
+            if not verts:
+                continue
+            lines.append(f"o {wall.id}")
+            for v in verts:
+                lines.append(f"v {v[0]:.4f} {v[1]:.4f} {v[2]:.4f}")
+            for i in range(0, len(inds), 3):
+                a, b, c = inds[i] + v_offset, inds[i + 1] + v_offset, inds[i + 2] + v_offset
+                lines.append(f"f {a} {b} {c}")
+            v_offset += len(verts)
 
-    return bytes(glb_out)
+        for room in floor.rooms:
+            rm = gen.generate_room_floor_mesh(room, floor.elevation)
+            verts = rm["vertices"]
+            inds = rm["indices"]
+            if not verts:
+                continue
+            lines.append(f"o {room.id}")
+            for v in verts:
+                lines.append(f"v {v[0]:.4f} {v[1]:.4f} {v[2]:.4f}")
+            for i in range(0, len(inds), 3):
+                a, b, c = inds[i] + v_offset, inds[i + 1] + v_offset, inds[i + 2] + v_offset
+                lines.append(f"f {a} {b} {c}")
+            v_offset += len(verts)
 
-def export_model_to_obj(
-    walls: List[WallSchema],
-    rooms: List[RoomSchema] = [],
-    doors: List[DoorSchema] = [],
-    windows: List[WindowSchema] = []
-) -> str:
-    """
-    Exports architectural model into standard Wavefront OBJ format.
-    """
-    generator = MeshGenerator()
-    lines = [
-        "# Sketch2Space Wavefront OBJ Export",
-        "# 100% Free Forever Architecture Platform",
-        "o BuildingModel"
-    ]
-
-    vert_offset = 1
-
-    # Walls
-    for wall in walls:
-        m = generator.generate_wall_mesh(wall, doors, windows, all_walls=walls)
-        if not m["vertices"]:
-            continue
-        lines.append(f"g Wall_{wall.id}")
-        for v in m["vertices"]:
-            lines.append(f"v {v[0]:.4f} {v[1]:.4f} {v[2]:.4f}")
-        for n in m["normals"]:
-            lines.append(f"vn {n[0]:.4f} {n[1]:.4f} {n[2]:.4f}")
-
-        # Faces (3 indices per triangle)
-        indices = m["indices"]
-        for k in range(0, len(indices), 3):
-            i1 = indices[k] + vert_offset
-            i2 = indices[k + 1] + vert_offset
-            i3 = indices[k + 2] + vert_offset
-            lines.append(f"f {i1}//{i1} {i2}//{i2} {i3}//{i3}")
-
-        vert_offset += len(m["vertices"])
-
-    # Floors
-    for room in rooms:
-        m = generator.generate_floor_mesh(room, elevation=0.0)
-        if not m["vertices"]:
-            continue
-        lines.append(f"g Floor_{room.id}")
-        for v in m["vertices"]:
-            lines.append(f"v {v[0]:.4f} {v[1]:.4f} {v[2]:.4f}")
-        for n in m["normals"]:
-            lines.append(f"vn {n[0]:.4f} {n[1]:.4f} {n[2]:.4f}")
-
-        indices = m["indices"]
-        for k in range(0, len(indices), 3):
-            i1 = indices[k] + vert_offset
-            i2 = indices[k + 1] + vert_offset
-            i3 = indices[k + 2] + vert_offset
-            lines.append(f"f {i1}//{i1} {i2}//{i2} {i3}//{i3}")
-
-        vert_offset += len(m["vertices"])
-
-    return "\n".join(lines)
+    return "\n".join(lines) + "\n"

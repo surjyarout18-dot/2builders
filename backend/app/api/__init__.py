@@ -1,1 +1,1 @@
-# backend/app/api/__init__.py
+"""2builders API routes package."""

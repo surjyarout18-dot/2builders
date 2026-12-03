@@ -1,150 +1,153 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Navbar } from './components/navbar/Navbar';
 import { Canvas2D } from './components/canvas2d/Canvas2D';
 import { BuildingScene } from './components/viewer3d/BuildingScene';
 import { PropertiesPanel } from './components/inspector/PropertiesPanel';
-import { ProjectDashboard } from './components/dashboard/ProjectDashboard';
-import { ExportModal } from './components/export/ExportModal';
-import { FurnitureCatalog } from './components/furniture/FurnitureCatalog';
-import { AiAssistantDrawer } from './components/assistant/AiAssistantDrawer';
-import { PromptToPlanModal } from './components/generator/PromptToPlanModal';
-import { RecognitionReviewModal } from './components/recognition/RecognitionReviewModal';
-import { ScheduleTakeoffsModal } from './components/schedule/ScheduleTakeoffsModal';
-import { RealismControlsModal } from './components/viewer3d/RealismControlsModal';
-import { HistoryModal } from './components/history/HistoryModal';
 import { FloorLevelBar } from './components/floors/FloorLevelBar';
 import { LandingPage } from './components/landing/LandingPage';
+import { UploadPlanModal } from './components/dashboard/UploadPlanModal';
+import { PromptToPlanModal } from './components/generator/PromptToPlanModal';
+import { FurnitureCatalog } from './components/furniture/FurnitureCatalog';
+import { ScheduleTakeoffsModal } from './components/schedule/ScheduleTakeoffsModal';
+import { ExportModal } from './components/export/ExportModal';
 import { useFloorPlanStore } from './store/useFloorPlanStore';
 
 export default function App() {
-  const { viewMode, setViewMode, currentPage } = useFloorPlanStore();
+  const {
+    currentPage,
+    viewMode,
+    setActiveTool,
+    deleteSelected,
+    undo,
+    redo,
+    pendingFurniture,
+    setPendingFurniture,
+    rotatePendingFurniture,
+  } = useFloorPlanStore();
 
-  const [isUploadOpen, setIsUploadOpen] = useState<boolean>(false);
-  const [isExportOpen, setIsExportOpen] = useState<boolean>(false);
-  const [isFurnitureOpen, setIsFurnitureOpen] = useState<boolean>(false);
-  const [isAssistantOpen, setIsAssistantOpen] = useState<boolean>(false);
-  const [isGeneratorOpen, setIsGeneratorOpen] = useState<boolean>(false);
-  const [isReviewOpen, setIsReviewOpen] = useState<boolean>(false);
-  const [isTakeoffsOpen, setIsTakeoffsOpen] = useState<boolean>(false);
-  const [isRealismOpen, setIsRealismOpen] = useState<boolean>(false);
-  const [isHistoryOpen, setIsHistoryOpen] = useState<boolean>(false);
+  const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [isPromptOpen, setIsPromptOpen] = useState(false);
+  const [isFurnitureOpen, setIsFurnitureOpen] = useState(false);
+  const [isScheduleOpen, setIsScheduleOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
 
-  // Global hotkeys for /history and /edit navigation
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // Ctrl+H or Cmd+H to toggle Revision History
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'h') {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (e.key === 'Escape') {
+        setIsUploadOpen(false);
+        setIsPromptOpen(false);
+        setIsFurnitureOpen(false);
+        setIsScheduleOpen(false);
+        setIsExportOpen(false);
+        setPendingFurniture(null);
+        return;
+      }
+
+      if (pendingFurniture && e.key.toLowerCase() === 'r') {
         e.preventDefault();
-        setIsHistoryOpen((prev) => !prev);
+        rotatePendingFurniture();
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+        return;
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        deleteSelected();
+        return;
+      }
+
+      const keyMap: Record<string, Parameters<typeof setActiveTool>[0]> = {
+        v: 'select',
+        w: 'wall',
+        r: 'rect_room',
+        d: 'door',
+        n: 'window',
+        s: 'stair',
+        c: 'column',
+        m: 'measure',
+      };
+      const tool = keyMap[e.key.toLowerCase()];
+      if (tool && currentPage === 'studio') {
+        setActiveTool(tool);
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    currentPage,
+    deleteSelected,
+    pendingFurniture,
+    redo,
+    rotatePendingFurniture,
+    setActiveTool,
+    setPendingFurniture,
+    undo,
+  ]);
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0A0D14] text-[#F1F5F9] font-sans antialiased">
       {currentPage === 'landing' ? (
         <div className="h-full w-full overflow-y-auto">
-          <LandingPage onOpenGenerator={() => setIsGeneratorOpen(true)} />
+          <LandingPage onOpenPromptStudio={() => setIsPromptOpen(true)} />
         </div>
       ) : (
         <>
-          {/* Precision CAD Top Navbar */}
           <Navbar
             onOpenUpload={() => setIsUploadOpen(true)}
-            onOpenExport={() => setIsExportOpen(true)}
+            onOpenPromptStudio={() => setIsPromptOpen(true)}
             onOpenFurniture={() => setIsFurnitureOpen(true)}
-            onOpenAssistant={() => setIsAssistantOpen(true)}
-            onOpenGenerator={() => setIsGeneratorOpen(true)}
-            onOpenTakeoffs={() => setIsTakeoffsOpen(true)}
-            onOpenReview={() => setIsReviewOpen(true)}
-            onOpenRealism={() => setIsRealismOpen(true)}
-            onOpenHistory={() => setIsHistoryOpen(true)}
+            onOpenSchedule={() => setIsScheduleOpen(true)}
+            onOpenExport={() => setIsExportOpen(true)}
           />
 
-          {/* Main Workspace Body */}
-          <main className="flex flex-1 overflow-hidden relative">
-            {/* VIEW MODE: SPLIT (2D Left, 3D Right) */}
+          <main className="relative flex flex-1 overflow-hidden">
             {viewMode === 'split' && (
               <>
-                <div className="h-full w-1/2 border-r border-[#1F2942] relative">
+                <div className="relative h-full w-1/2 border-r border-[#1F2942]">
                   <Canvas2D />
                 </div>
-                <div className="h-full w-1/2 relative">
+                <div className="relative h-full w-1/2">
                   <BuildingScene />
                 </div>
               </>
             )}
 
-            {/* VIEW MODE: 2D FULL */}
             {viewMode === '2d' && (
-              <div className="h-full w-full relative">
+              <div className="relative h-full w-full">
                 <Canvas2D />
               </div>
             )}
 
-            {/* VIEW MODE: 3D FULL or WALKTHROUGH */}
             {(viewMode === '3d' || viewMode === 'walkthrough') && (
-              <div className="h-full w-full relative">
+              <div className="relative h-full w-full">
                 <BuildingScene />
               </div>
             )}
 
-            {/* Floating Multi-Floor Level Switcher */}
             <FloorLevelBar />
-
-            {/* Right Properties Inspector */}
-            <PropertiesPanel onOpenFurnitureCatalog={() => setIsFurnitureOpen(true)} />
+            <PropertiesPanel onOpenFurniture={() => setIsFurnitureOpen(true)} />
           </main>
         </>
       )}
 
-      {/* Modals & Drawers */}
-      <ProjectDashboard
-        isOpen={isUploadOpen}
-        onClose={() => setIsUploadOpen(false)}
-      />
-
-      <ExportModal
-        isOpen={isExportOpen}
-        onClose={() => setIsExportOpen(false)}
-      />
-
-      <FurnitureCatalog
-        isOpen={isFurnitureOpen}
-        onClose={() => setIsFurnitureOpen(false)}
-      />
-
-      <AiAssistantDrawer
-        isOpen={isAssistantOpen}
-        onClose={() => setIsAssistantOpen(false)}
-      />
-
-      <PromptToPlanModal
-        isOpen={isGeneratorOpen}
-        onClose={() => setIsGeneratorOpen(false)}
-      />
-
-      <RecognitionReviewModal
-        isOpen={isReviewOpen}
-        onClose={() => setIsReviewOpen(false)}
-      />
-
-      <ScheduleTakeoffsModal
-        isOpen={isTakeoffsOpen}
-        onClose={() => setIsTakeoffsOpen(false)}
-      />
-
-      <RealismControlsModal
-        isOpen={isRealismOpen}
-        onClose={() => setIsRealismOpen(false)}
-      />
-
-      <HistoryModal
-        isOpen={isHistoryOpen}
-        onClose={() => setIsHistoryOpen(false)}
-      />
+      <UploadPlanModal isOpen={isUploadOpen} onClose={() => setIsUploadOpen(false)} />
+      <PromptToPlanModal isOpen={isPromptOpen} onClose={() => setIsPromptOpen(false)} />
+      <FurnitureCatalog isOpen={isFurnitureOpen} onClose={() => setIsFurnitureOpen(false)} />
+      <ScheduleTakeoffsModal isOpen={isScheduleOpen} onClose={() => setIsScheduleOpen(false)} />
+      <ExportModal isOpen={isExportOpen} onClose={() => setIsExportOpen(false)} />
     </div>
   );
 }

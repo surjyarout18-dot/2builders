@@ -1,7 +1,8 @@
-import React, { useRef } from 'react';
-import { Canvas } from '@react-three/fiber';
-import { OrbitControls, ContactShadows, SoftShadows } from '@react-three/drei';
+import React, { useEffect, useRef } from 'react';
+import { Canvas, useThree } from '@react-three/fiber';
+import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
+import { RotateCw, X } from 'lucide-react';
 import { useFloorPlanStore } from '../../store/useFloorPlanStore';
 import { ParametricWallMesh } from './ParametricWallMesh';
 import { RoomFloorMesh } from './RoomFloorMesh';
@@ -11,248 +12,250 @@ import { ParametricStairMesh } from './ParametricStairMesh';
 import { ParametricColumnMesh } from './ParametricColumnMesh';
 import { ParametricRoofMesh } from './ParametricRoofMesh';
 import { SiteGroundMesh } from './SiteGroundMesh';
-import { FirstPersonWalkthrough } from './FirstPersonWalkthrough';
 import { LightingEnvironment } from './LightingEnvironment';
+import { FirstPersonWalkthrough } from './FirstPersonWalkthrough';
 import { ViewerControls } from './ViewerControls';
-import { ParametricFurnitureMesh } from '../furniture/ParametricFurnitureMesh';
-import { ParametricInhabitantAvatar } from './ParametricInhabitantAvatar';
-import { AtlasPresenceRibbon } from './AtlasPresenceRibbon';
 import { WalkthroughMinimap } from './WalkthroughMinimap';
-import { WalkthroughTourBar } from './WalkthroughTourBar';
+import { HomeRobotAvatar } from './HomeRobotAvatar';
+import { ParametricFurnitureMesh } from '../furniture/ParametricFurnitureMesh';
+
+const CameraFlyController: React.FC<{ controlsRef: React.MutableRefObject<any>; projectId: string }> = ({
+  controlsRef,
+  projectId,
+}) => {
+  const { camera } = useThree();
+  const { cameraTarget, clearCameraTarget, model, activeFloorIndex } = useFloorPlanStore();
+
+  useEffect(() => {
+    const fl = model.floors[activeFloorIndex] || model.floors[0];
+    if (!fl || !controlsRef.current) return;
+    const pts = fl.walls.flatMap((w) => [w.start, w.end]);
+    if (pts.length === 0) return;
+
+    const minX = Math.min(...pts.map((p) => p.x));
+    const maxX = Math.max(...pts.map((p) => p.x));
+    const minZ = Math.min(...pts.map((p) => p.z));
+    const maxZ = Math.max(...pts.map((p) => p.z));
+    const cx = (minX + maxX) / 2;
+    const cz = (minZ + maxZ) / 2;
+    const span = Math.max(8, maxX - minX, maxZ - minZ);
+
+    camera.position.set(cx + span * 0.78, fl.elevation + span * 0.72, cz + span * 0.85);
+    controlsRef.current.target.set(cx, fl.elevation + 0.4, cz);
+    controlsRef.current.update();
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!cameraTarget || !controlsRef.current) return;
+    camera.position.set(cameraTarget.posX, cameraTarget.posY, cameraTarget.posZ);
+    controlsRef.current.target.set(cameraTarget.x, cameraTarget.y, cameraTarget.z);
+    controlsRef.current.update();
+    clearCameraTarget();
+  }, [cameraTarget, camera, controlsRef, clearCameraTarget]);
+
+  return null;
+};
 
 export const BuildingScene: React.FC = () => {
   const {
     model,
+    activeFloorIndex,
+    showAllFloors,
     isDollhouseView,
     isFirstPerson,
     setSelectedEntity,
-    activeFloorIndex,
-    walkthroughEyeHeight,
-    walkthroughSpeed,
-    toggleFirstPerson,
-    inhabitants,
-    showInhabitants
+    selectedEntity,
+    navigateToRoom,
+    unitSystem,
+    tapMarker,
+    pendingFurniture,
+    setPendingFurniture,
+    rotatePendingFurniture,
   } = useFloorPlanStore();
+
   const controlsRef = useRef<any>(null);
-
-  const activeFloor = model.floors[activeFloorIndex] || model.floors[0] || {
-    walls: [],
-    doors: [],
-    windows: [],
-    rooms: [],
-    furniture: [],
-    stairs: [],
-    columns: [],
-    elevation: 0,
-    height: 2.8
-  };
-
-  const topFloor = model.floors[model.floors.length - 1];
+  const activeFloor = model.floors[activeFloorIndex] || model.floors[0];
+  const visibleFloors = showAllFloors ? model.floors : activeFloor ? [activeFloor] : [];
+  const topFloor = visibleFloors[visibleFloors.length - 1];
 
   const handleSetCameraView = (view: 'top' | 'iso' | 'front') => {
-    if (!controlsRef.current) return;
+    if (!controlsRef.current || !activeFloor) return;
     const controls = controlsRef.current;
+    const pts = activeFloor.walls.flatMap((w) => [w.start, w.end]);
+    const minX = pts.length ? Math.min(...pts.map((p) => p.x)) : 0;
+    const maxX = pts.length ? Math.max(...pts.map((p) => p.x)) : 10;
+    const minZ = pts.length ? Math.min(...pts.map((p) => p.z)) : 0;
+    const maxZ = pts.length ? Math.max(...pts.map((p) => p.z)) : 8;
+    const cx = (minX + maxX) / 2;
+    const cz = (minZ + maxZ) / 2;
+    const span = Math.max(8, maxX - minX, maxZ - minZ);
 
-    // Centroid of building
-    let cx = 5, cz = 4;
-    if (activeFloor.walls.length > 0) {
-      let sx = 0, sz = 0;
-      activeFloor.walls.forEach((w) => {
-        sx += w.start.x + w.end.x;
-        sz += w.start.z + w.end.z;
-      });
-      cx = sx / (activeFloor.walls.length * 2);
-      cz = sz / (activeFloor.walls.length * 2);
-    }
-
-    controls.target.set(cx, activeFloor.elevation, cz);
-
+    controls.target.set(cx, activeFloor.elevation + 0.4, cz);
     if (view === 'top') {
-      controls.object.position.set(cx, activeFloor.elevation + 24, cz + 0.01);
-    } else if (view === 'iso') {
-      controls.object.position.set(cx + 14, activeFloor.elevation + 15, cz + 14);
+      controls.object.position.set(cx, activeFloor.elevation + span * 1.4, cz + 0.01);
     } else if (view === 'front') {
-      controls.object.position.set(cx, activeFloor.elevation + 4, cz + 18);
+      controls.object.position.set(cx, activeFloor.elevation + span * 0.35, cz + span * 1.25);
+    } else {
+      controls.object.position.set(cx + span * 0.78, activeFloor.elevation + span * 0.72, cz + span * 0.85);
     }
     controls.update();
   };
 
-  const handleResetCamera = () => {
-    handleSetCameraView('iso');
-  };
-
-  const handlePointerMissed = () => {
-    setSelectedEntity({ type: null, id: null });
-  };
-
   return (
-    <div className="relative h-full w-full select-none overflow-hidden bg-[#0A0D14]">
-      {/* PadSpan Atlas Live Room Presence & Activity Ribbon */}
-      <AtlasPresenceRibbon />
+    <div className="relative h-full w-full select-none overflow-hidden bg-[#E2E8F0]">
+      <ViewerControls onSetCameraView={handleSetCameraView} />
 
-      {/* 3D Floating Action Controls */}
-      <ViewerControls
-        onSetCameraView={handleSetCameraView}
-        onResetCamera={handleResetCamera}
-      />
-
-      {/* Main 3D WebGL Canvas with ACES Filmic Tone Mapping */}
-      <Canvas
-        shadows
-        gl={{
-          antialias: true,
-          toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.15
-        }}
-        camera={{ position: [14, 12, 14], fov: 42 }}
-        onPointerMissed={handlePointerMissed}
-        className="h-full w-full"
-      >
-        {/* Real-time Soft Shadow Penumbra (D5 / Ray-tracing grade) */}
-        <SoftShadows size={14} samples={16} focus={0.5} />
-        <LightingEnvironment />
-
-        {/* Orbit Controls (Disabled when Walkthrough is active) */}
-        {!isFirstPerson ? (
-          <OrbitControls
-            ref={controlsRef}
-            makeDefault
-            enableDamping
-            dampingFactor={0.08}
-            minDistance={2}
-            maxDistance={80}
-            maxPolarAngle={Math.PI / 2 - 0.02}
-          />
-        ) : (
-          <FirstPersonWalkthrough
-            walls={activeFloor.walls || []}
-            eyeHeight={activeFloor.elevation + walkthroughEyeHeight}
-            speed={walkthroughSpeed}
-          />
-        )}
-
-        {/* Site & Plot Geometry */}
-        <SiteGroundMesh site={model.building.site} />
-
-        {/* Architectural 3D Elements across all floors */}
-        {model.floors.map((fl) => (
-          <group key={fl.id} position={[0, fl.elevation, 0]}>
-            {/* Rooms Floor Slab */}
-            {(fl.rooms || []).map((room) => (
-              <RoomFloorMesh key={room.id} room={room} />
-            ))}
-
-            {/* Walls */}
-            {(fl.walls || []).map((wall) => (
-              <ParametricWallMesh
-                key={wall.id}
-                wall={wall}
-                doors={fl.doors || []}
-                windows={fl.windows || []}
-                isDollhouse={isDollhouseView}
-                allWalls={fl.walls || []}
-              />
-            ))}
-
-            {/* Doors */}
-            {(fl.doors || []).map((door) => (
-              <ParametricDoorMesh key={door.id} door={door} />
-            ))}
-
-            {/* Windows */}
-            {(fl.windows || []).map((win) => (
-              <ParametricWindowMesh key={win.id} window={win} />
-            ))}
-
-            {/* Stairs */}
-            {(fl.stairs || []).map((stair) => (
-              <ParametricStairMesh key={stair.id} stair={stair} />
-            ))}
-
-            {/* Columns */}
-            {(fl.columns || []).map((col) => (
-              <ParametricColumnMesh key={col.id} column={col} />
-            ))}
-
-            {/* Furniture */}
-            {(fl.furniture || []).map((item) => (
-              <ParametricFurnitureMesh key={item.id} item={item} />
-            ))}
-
-            {/* Inhabitants & Live Beacon Avatars (PadSpan Atlas style) */}
-            {showInhabitants && (fl.rooms || []).map((room) => {
-              const inhInRoom = inhabitants.filter((i) => i.roomId === room.id);
-              if (inhInRoom.length === 0 || room.polygon.length < 3) return null;
-              const sum = room.polygon.reduce((acc, p) => ({ x: acc.x + p.x, z: acc.z + p.z }), { x: 0, z: 0 });
-              const centroid: [number, number, number] = [
-                sum.x / room.polygon.length,
-                0.02,
-                sum.z / room.polygon.length
-              ];
-              return inhInRoom.map((inh) => (
-                <ParametricInhabitantAvatar
-                  key={inh.id}
-                  inhabitant={inh}
-                  roomCentroid={centroid}
-                />
-              ));
-            })}
-          </group>
-        ))}
-
-        {/* Parametric Roof on top floor */}
-        {model.building.roof && topFloor && (
-          <ParametricRoofMesh roof={model.building.roof} topFloor={topFloor} />
-        )}
-
-        {/* Subtle Contact Ambient Occlusion Shadows */}
-        <ContactShadows
-          position={[5, -0.01, 4]}
-          opacity={0.45}
-          scale={30}
-          blur={1.8}
-          far={15}
-        />
-      </Canvas>
-
-      {/* 3D Mode HUD Indicator - Hidden in first-person walkthrough for zero bottom HUD overlap */}
-      {!isFirstPerson && (
-        <div className="hidden sm:flex absolute bottom-4 left-4 z-20 items-center gap-2 rounded-lg border border-[#1F2942] bg-[#111726]/90 px-3 py-1.5 text-xs text-[#94A3B8] backdrop-blur-md font-mono">
-          <span className="flex h-2 w-2 rounded-full bg-[#10B981] animate-pulse" />
-          <span className="text-[#F1F5F9]">2builders 3D Engine</span>
-          <span>•</span>
-          <span>{model.floors.length} Levels</span>
-          <span>•</span>
-          <span>{activeFloor.walls.length} Walls</span>
-          {isDollhouseView && (
-            <span className="rounded bg-[#00F0FF]/10 px-1.5 py-0.5 text-[#00F0FF]">Dollhouse</span>
-          )}
-          {model.building.roof?.visible && (
-            <span className="rounded bg-[#10B981]/10 px-1.5 py-0.5 text-[#10B981]">Roof ON</span>
-          )}
-        </div>
-      )}
-
-      {/* Walkthrough Instructions Overlay */}
-      {isFirstPerson && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 rounded-xl border border-[#00F0FF]/40 bg-[#0A0D14]/90 px-4 py-2 text-xs backdrop-blur-md shadow-2xl">
-          <span className="flex h-2 w-2 rounded-full bg-[#00F0FF] animate-ping" />
-          <span className="font-bold text-[#00F0FF]">First-Person Walkthrough</span>
-          <span className="text-[#94A3B8]">Use <strong className="text-[#F1F5F9]">W A S D</strong> or arrows to walk • Drag mouse to look • Wall collision active</span>
+      {/* Pending Furniture Placement Banner */}
+      {pendingFurniture && (
+        <div className="absolute left-4 top-4 z-30 flex items-center gap-2 rounded-xl border border-[#00F0FF]/50 bg-[#070A14]/92 px-3.5 py-2 text-xs text-[#F1F5F9] shadow-2xl backdrop-blur-xl">
+          <span>
+            Tap any room floor to place <strong className="text-[#00F0FF]">{pendingFurniture.name}</strong>
+          </span>
           <button
-            onClick={toggleFirstPerson}
-            className="rounded-lg bg-[#1F2942] px-2.5 py-1 text-[11px] font-bold text-[#F1F5F9] hover:bg-[#00F0FF] hover:text-[#0A0D14] transition-colors"
+            onClick={rotatePendingFurniture}
+            className="flex items-center gap-1 rounded-lg bg-[#161F33] px-2 py-1 text-[11px] font-semibold text-[#00F0FF] hover:bg-[#1F2942]"
           >
-            Exit (ESC)
+            <RotateCw className="h-3 w-3" />
+            <span>Rotate</span>
+          </button>
+          <button
+            onClick={() => setPendingFurniture(null)}
+            className="rounded-lg p-1 text-[#94A3B8] hover:bg-[#1F2942] hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {/* Interactive Architectural Minimap HUD (PadSpan style with radar vision cone & room presence) */}
-      <WalkthroughMinimap />
+      <Canvas
+        shadows
+        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.08 }}
+        camera={{ position: [16, 14, 16], fov: 42 }}
+        onPointerMissed={() => setSelectedEntity({ type: null, id: null })}
+      >
+        <LightingEnvironment />
 
-      {/* Guided Tour & Room Jump Controller (Planova style) */}
-      <WalkthroughTourBar />
+        {!isFirstPerson ? (
+          <>
+            <OrbitControls
+              ref={controlsRef}
+              makeDefault
+              enableDamping
+              dampingFactor={0.08}
+              minDistance={2}
+              maxDistance={90}
+              maxPolarAngle={Math.PI / 2 - 0.03}
+            />
+            <CameraFlyController controlsRef={controlsRef} projectId={model.project_id} />
+          </>
+        ) : (
+          activeFloor && (
+            <FirstPersonWalkthrough
+              walls={activeFloor.walls}
+              doors={activeFloor.doors}
+              eyeHeight={activeFloor.elevation + 1.65}
+            />
+          )
+        )}
+
+        <SiteGroundMesh site={model.building.site} groundFloor={model.floors[0]} />
+
+        {visibleFloors.map((fl) => {
+          const wallById = new Map(fl.walls.map((w) => [w.id, w]));
+          return (
+            <group key={fl.id} position={[0, fl.elevation, 0]}>
+              {fl.rooms.map((room) => (
+                <RoomFloorMesh key={room.id} room={room} showLabels={!isFirstPerson && fl.id === activeFloor?.id} />
+              ))}
+              {fl.walls.map((wall) => (
+                <ParametricWallMesh
+                  key={wall.id}
+                  wall={wall}
+                  doors={fl.doors}
+                  windows={fl.windows}
+                  allWalls={fl.walls}
+                  isDollhouse={isDollhouseView}
+                />
+              ))}
+              {fl.doors.map((door) => (
+                <ParametricDoorMesh
+                  key={door.id}
+                  door={door}
+                  hostWall={door.wall_id ? wallById.get(door.wall_id) : undefined}
+                  isDollhouse={isDollhouseView}
+                />
+              ))}
+              {fl.windows.map((win) => (
+                <ParametricWindowMesh
+                  key={win.id}
+                  win={win}
+                  hostWall={win.wall_id ? wallById.get(win.wall_id) : undefined}
+                  isDollhouse={isDollhouseView}
+                />
+              ))}
+              {fl.furniture.map((item) => (
+                <ParametricFurnitureMesh key={item.id} item={item} />
+              ))}
+              {fl.stairs.map((stair) => (
+                <ParametricStairMesh key={stair.id} stair={stair} />
+              ))}
+              {fl.columns.map((col) => (
+                <ParametricColumnMesh key={col.id} column={col} isDollhouse={isDollhouseView} />
+              ))}
+            </group>
+          );
+        })}
+
+        {/* Animated Human-Robo Companion walking through doorways */}
+        {activeFloor && <HomeRobotAvatar elevation={activeFloor.elevation} />}
+
+        {/* Tap-to-Navigate Destination Beacon */}
+        {tapMarker && activeFloor && (
+          <mesh position={[tapMarker.x, activeFloor.elevation + 0.03, tapMarker.z]} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.18, 0.28, 32]} />
+            <meshBasicMaterial color="#10B981" transparent opacity={0.85} />
+          </mesh>
+        )}
+
+        {topFloor && <ParametricRoofMesh topFloor={topFloor} roof={model.building.roof} />}
+      </Canvas>
+
+      {activeFloor && activeFloor.rooms.length > 0 && (
+        <div className="absolute bottom-4 left-4 z-20 flex max-w-[calc(100%-125px)] items-center gap-1.5 overflow-x-auto rounded-xl border border-[#1F2942] bg-[#070A14]/90 p-1.5 backdrop-blur-xl shadow-2xl">
+          <span className="px-2 text-[10px] font-mono uppercase tracking-wider text-[#64748B] shrink-0">
+            Rooms
+          </span>
+          {activeFloor.rooms.map((r) => {
+            const active = selectedEntity.type === 'room' && selectedEntity.id === r.id;
+            const areaText =
+              unitSystem === 'imperial' ? `${r.area_sqft.toFixed(0)} ft²` : `${r.area_sqm.toFixed(1)} m²`;
+            return (
+              <button
+                key={r.id}
+                onClick={() => navigateToRoom(r.id)}
+                className={`flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-all ${
+                  active
+                    ? 'bg-[#00F0FF] text-[#070A14] font-bold'
+                    : 'bg-[#111726] text-[#CBD5E1] hover:bg-[#1F2942] hover:text-white'
+                }`}
+              >
+                <span>{r.name}</span>
+                <span className={`font-mono text-[10px] ${active ? 'text-[#070A14]/80' : 'text-[#64748B]'}`}>
+                  {areaText}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {isFirstPerson && (
+        <div className="absolute top-16 left-4 z-20 rounded-xl border border-[#00F0FF]/40 bg-[#070A14]/90 px-3.5 py-2 text-xs font-mono text-[#00F0FF] backdrop-blur-md">
+          WASD / Arrows to walk through doors · Drag mouse to look · Click Tap Map to auto-walk
+        </div>
+      )}
+
+      <WalkthroughMinimap />
     </div>
   );
 };

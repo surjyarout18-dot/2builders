@@ -1,98 +1,143 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useFloorPlanStore } from '../../store/useFloorPlanStore';
-import { PointXZ, Wall, Door, Window, Stair, Column, Room } from '../../types/architectural';
+import { PointXZ, Wall } from '../../types/architectural';
+import {
+  computeWallTrim,
+  isPointInPolygon,
+  pointToSegmentDist,
+  polygonCentroid,
+  roomDimensionsSummary,
+  validateFurniturePlacement,
+  validateOpeningOnWall,
+} from '../../utils/geometrySolver';
 import { Toolbar2D } from './Toolbar2D';
 import { CalibrationModal } from './CalibrationModal';
+import { AlertTriangle, RotateCw, X } from 'lucide-react';
 
 export const Canvas2D: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const underlayImgRef = useRef<HTMLImageElement | null>(null);
 
   const {
     model,
+    viewMode,
+    activeFloorIndex,
     activeTool,
-    setActiveTool,
     selectedEntity,
     setSelectedEntity,
-    updateWall,
     addWall,
-    addDoor,
-    addWindow,
+    addBoxRoom,
+    addDoorAtPoint,
+    addWindowAtPoint,
     addStair,
     addColumn,
-    addRoom,
-    activeFloorIndex,
+    pendingFurniture,
+    setPendingFurniture,
+    rotatePendingFurniture,
+    placePendingFurnitureAt,
+    moveFurniturePosition,
+    companionEnabled,
+    companionPos,
     underlayImage,
-    showDetectionOverlay,
-    unitSystem
+    showUnderlay,
+    unitSystem,
+    conflictMessage,
+    clearConflictMessage,
   } = useFloorPlanStore();
 
-  const floor = model.floors[activeFloorIndex] || model.floors[0] || {
-    id: 'floor_0',
-    walls: [],
-    doors: [],
-    windows: [],
-    rooms: [],
-    furniture: [],
-    stairs: [],
-    columns: []
-  };
+  const floor = model.floors[activeFloorIndex] || model.floors[0];
 
-  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 120, y: 100 });
-  const [zoom, setZoom] = useState<number>(45); // Screen pixels per meter
-  const [isPanning, setIsPanning] = useState<boolean>(false);
-  const [lastMousePos, setLastMousePos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 80, y: 80 });
+  const [zoom, setZoom] = useState<number>(36);
   const [snapToGrid, setSnapToGrid] = useState<boolean>(true);
+  const [isPanning, setIsPanning] = useState<boolean>(false);
+  const [draggingFurnitureId, setDraggingFurnitureId] = useState<string | null>(null);
+  const [lastMouse, setLastMouse] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [drawStart, setDrawStart] = useState<PointXZ | null>(null);
+  const [cursorWorld, setCursorWorld] = useState<PointXZ>({ x: 0, z: 0 });
+  const [measureA, setMeasureA] = useState<PointXZ | null>(null);
+  const [measureB, setMeasureB] = useState<PointXZ | null>(null);
+  const [isCalibOpen, setIsCalibOpen] = useState<boolean>(false);
+  const [underlayReady, setUnderlayReady] = useState<number>(0);
 
-  // Drawing state
-  const [drawingStart, setDrawingStart] = useState<PointXZ | null>(null);
-  const [currentMouseWorld, setCurrentMouseWorld] = useState<PointXZ>({ x: 0, z: 0 });
-  const [measureStart, setMeasureStart] = useState<PointXZ | null>(null);
-  const [measureEnd, setMeasureEnd] = useState<PointXZ | null>(null);
-  const [isCalibrationOpen, setIsCalibrationOpen] = useState<boolean>(false);
+  const fitViewToPlan = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !floor) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 50 || rect.height < 50) return;
 
-  // Convert screen coordinates to world coordinates (meters)
-  const screenToWorld = useCallback((sx: number, sy: number): PointXZ => {
-    const wx = (sx - pan.x) / zoom;
-    const wz = (sy - pan.y) / zoom;
-    if (snapToGrid) {
-      const snapStep = 0.25; // 25cm precision snap
-      return {
-        x: Math.round(wx / snapStep) * snapStep,
-        z: Math.round(wz / snapStep) * snapStep,
-      };
+    const pts = floor.walls.flatMap((w) => [w.start, w.end]);
+    if (pts.length === 0) {
+      setPan({ x: rect.width * 0.2, y: rect.height * 0.2 });
+      setZoom(42);
+      return;
     }
-    return { x: wx, z: wz };
-  }, [pan, zoom, snapToGrid]);
 
-  // Convert world coordinates (meters) to screen coordinates
-  const worldToScreen = useCallback((wx: number, wz: number): { x: number; y: number } => {
-    return {
-      x: wx * zoom + pan.x,
-      y: wz * zoom + pan.y,
+    const minX = Math.min(...pts.map((p) => p.x));
+    const maxX = Math.max(...pts.map((p) => p.x));
+    const minZ = Math.min(...pts.map((p) => p.z));
+    const maxZ = Math.max(...pts.map((p) => p.z));
+    const spanX = Math.max(2, maxX - minX);
+    const spanZ = Math.max(2, maxZ - minZ);
+
+    const padW = rect.width * 0.78;
+    const padH = rect.height * 0.72;
+    const nextZoom = Math.max(14, Math.min(72, Math.min(padW / spanX, padH / spanZ)));
+
+    const cx = (minX + maxX) / 2;
+    const cz = (minZ + maxZ) / 2;
+    setZoom(nextZoom);
+    setPan({
+      x: rect.width / 2 - cx * nextZoom,
+      y: rect.height / 2 - cz * nextZoom + 14,
+    });
+  }, [floor]);
+
+  useEffect(() => {
+    fitViewToPlan();
+  }, [model.project_id, activeFloorIndex, viewMode]);
+
+  useEffect(() => {
+    if (!underlayImage) {
+      underlayImgRef.current = null;
+      return;
+    }
+    const img = new Image();
+    img.src = underlayImage;
+    img.onload = () => {
+      underlayImgRef.current = img;
+      setUnderlayReady((v) => v + 1);
     };
-  }, [pan, zoom]);
+  }, [underlayImage]);
 
-  const handleResetView = useCallback(() => {
-    setPan({ x: 120, y: 100 });
-    setZoom(45);
-  }, []);
+  const screenToWorld = useCallback(
+    (sx: number, sy: number, applySnap = snapToGrid): PointXZ => {
+      const wx = (sx - pan.x) / zoom;
+      const wz = (sy - pan.y) / zoom;
+      if (applySnap) {
+        return {
+          x: Math.round(wx / 0.25) * 0.25,
+          z: Math.round(wz / 0.25) * 0.25,
+        };
+      }
+      return { x: wx, z: wz };
+    },
+    [pan, zoom, snapToGrid]
+  );
 
-  // Format length according to unitSystem
-  const formatLength = useCallback((meters: number): string => {
-    if (unitSystem === 'imperial') {
-      const totalInches = Math.round(meters * 39.3701);
-      const feet = Math.floor(totalInches / 12);
-      const inches = totalInches % 12;
-      return `${feet}' ${inches}"`;
-    }
-    return `${meters.toFixed(2)}m`;
-  }, [unitSystem]);
+  const worldToScreen = useCallback(
+    (wx: number, wz: number) => ({ x: wx * zoom + pan.x, y: wz * zoom + pan.y }),
+    [pan, zoom]
+  );
 
-  // Main 2D rendering loop
+  const formatDist = useCallback(
+    (m: number) => (unitSystem === 'imperial' ? `${(m * 3.28084).toFixed(1)} ft` : `${m.toFixed(2)}m`),
+    [unitSystem]
+  );
+
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || !floor) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -102,662 +147,494 @@ export const Canvas2D: React.FC = () => {
     canvas.height = rect.height * dpr;
     ctx.scale(dpr, dpr);
 
-    const width = rect.width;
-    const height = rect.height;
+    const W = rect.width;
+    const H = rect.height;
 
-    // 1. Clear canvas
     ctx.fillStyle = '#0A0D14';
-    ctx.fillRect(0, 0, width, height);
+    ctx.fillRect(0, 0, W, H);
 
-    // 2. CAD Grid
-    const meterStep = zoom;
-    const startX = pan.x % meterStep;
-    const startY = pan.y % meterStep;
-
-    // Minor grid (0.5m)
-    ctx.strokeStyle = '#121A2B';
+    // CAD Grid
+    const halfStep = zoom / 2;
+    if (halfStep >= 10) {
+      ctx.strokeStyle = '#11182A';
+      ctx.lineWidth = 1;
+      for (let x = pan.x % halfStep; x < W; x += halfStep) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+      }
+      for (let y = pan.y % halfStep; y < H; y += halfStep) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+      }
+    }
+    ctx.strokeStyle = '#182238';
     ctx.lineWidth = 1;
-    const halfStep = meterStep / 2;
-    for (let x = pan.x % halfStep; x < width; x += halfStep) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
-      ctx.stroke();
+    for (let x = pan.x % zoom; x < W; x += zoom) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
     }
-    for (let y = pan.y % halfStep; y < height; y += halfStep) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-      ctx.stroke();
+    for (let y = pan.y % zoom; y < H; y += zoom) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
     }
 
-    // Major grid (1.0m)
-    ctx.strokeStyle = '#1F2942';
-    ctx.lineWidth = 1;
-    for (let x = startX; x < width; x += meterStep) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
-      ctx.stroke();
-    }
-    for (let y = startY; y < height; y += meterStep) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-      ctx.stroke();
+    if (showUnderlay && underlayImgRef.current) {
+      ctx.save();
+      ctx.globalAlpha = 0.32;
+      const img = underlayImgRef.current;
+      const scale = model.calibration.meters_per_pixel || 0.02;
+      const topLeft = worldToScreen(0, 0);
+      ctx.drawImage(img, topLeft.x, topLeft.y, img.width * scale * zoom, img.height * scale * zoom);
+      ctx.restore();
     }
 
-    // Axes
-    const origin = worldToScreen(0, 0);
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = '#EF4444';
-    ctx.beginPath();
-    ctx.moveTo(origin.x, origin.y);
-    ctx.lineTo(origin.x + 35, origin.y);
-    ctx.stroke();
-    ctx.strokeStyle = '#10B981';
-    ctx.beginPath();
-    ctx.moveTo(origin.x, origin.y);
-    ctx.lineTo(origin.x, origin.y + 35);
-    ctx.stroke();
-
-    // 3. Render Rooms
-    (floor.rooms || []).forEach((room) => {
-      if (room.polygon.length < 3) return;
+    // 1. Rooms
+    for (const room of floor.rooms) {
+      if (room.polygon.length < 3) continue;
+      const isSel = selectedEntity.type === 'room' && selectedEntity.id === room.id;
       ctx.beginPath();
-      const firstPt = worldToScreen(room.polygon[0].x, room.polygon[0].z);
-      ctx.moveTo(firstPt.x, firstPt.y);
+      const p0 = worldToScreen(room.polygon[0].x, room.polygon[0].z);
+      ctx.moveTo(p0.x, p0.y);
       for (let i = 1; i < room.polygon.length; i++) {
-        const pt = worldToScreen(room.polygon[i].x, room.polygon[i].z);
-        ctx.lineTo(pt.x, pt.y);
+        const pi = worldToScreen(room.polygon[i].x, room.polygon[i].z);
+        ctx.lineTo(pi.x, pi.y);
       }
       ctx.closePath();
-
-      const isSelected = selectedEntity.type === 'room' && selectedEntity.id === room.id;
-      ctx.fillStyle = isSelected ? 'rgba(0, 240, 255, 0.18)' : 'rgba(22, 31, 51, 0.65)';
+      ctx.fillStyle = isSel ? 'rgba(0, 240, 255, 0.16)' : 'rgba(56, 189, 248, 0.07)';
       ctx.fill();
-      ctx.strokeStyle = isSelected ? '#00F0FF' : '#1F2942';
-      ctx.lineWidth = isSelected ? 2 : 1;
-      ctx.stroke();
 
-      let cx = 0, cz = 0;
-      room.polygon.forEach((pt) => { cx += pt.x; cz += pt.z; });
-      cx /= room.polygon.length;
-      cz /= room.polygon.length;
-      const centerScr = worldToScreen(cx, cz);
-
-      ctx.fillStyle = '#F1F5F9';
-      ctx.font = '600 12px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(room.name, centerScr.x, centerScr.y - 4);
-      ctx.fillStyle = '#00F0FF';
-      ctx.font = '400 10px monospace';
-      ctx.fillText(
-        unitSystem === 'metric'
-          ? `${room.area_sqm.toFixed(1)} m²`
-          : `${room.area_sqft.toFixed(0)} sqft`,
-        centerScr.x,
-        centerScr.y + 12
-      );
-    });
-
-    // 4. Render Walls
-    (floor.walls || []).forEach((wall) => {
-      const p1 = worldToScreen(wall.start.x, wall.start.z);
-      const p2 = worldToScreen(wall.end.x, wall.end.z);
-      const isSelected = selectedEntity.type === 'wall' && selectedEntity.id === wall.id;
-      const wallThickScr = Math.max(3, wall.thickness * zoom);
-
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-      ctx.strokeStyle = isSelected ? '#00F0FF' : wall.wall_type === 'exterior' ? '#E2E8F0' : '#94A3B8';
-      ctx.lineWidth = wallThickScr;
-      ctx.lineCap = 'square';
-      ctx.stroke();
-
-      // Centerline
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-      ctx.strokeStyle = isSelected ? '#0A0D14' : 'rgba(10, 13, 20, 0.4)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      if (isSelected) {
-        ctx.fillStyle = '#00F0FF';
-        ctx.beginPath();
-        ctx.arc(p1.x, p1.y, 5, 0, Math.PI * 2);
-        ctx.arc(p2.x, p2.y, 5, 0, Math.PI * 2);
-        ctx.fill();
-
-        const midX = (p1.x + p2.x) / 2;
-        const midY = (p1.y + p2.y) / 2;
-        const lenMeters = Math.hypot(wall.end.x - wall.start.x, wall.end.z - wall.start.z);
-        ctx.fillStyle = '#00F0FF';
-        ctx.font = '500 11px monospace';
+      const c = polygonCentroid(room.polygon);
+      const sc = worldToScreen(c.x, c.z);
+      const dims = roomDimensionsSummary(room);
+      if (dims.length * zoom > 46) {
+        ctx.fillStyle = isSel ? '#00F0FF' : '#F1F5F9';
+        ctx.font = '600 11px Inter, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(formatLength(lenMeters), midX, midY - 10);
+        ctx.fillText(room.name, sc.x, sc.y - 5);
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '500 10px JetBrains Mono, monospace';
+        const areaStr =
+          unitSystem === 'imperial' ? `${room.area_sqft.toFixed(0)} ft²` : `${room.area_sqm.toFixed(1)} m²`;
+        ctx.fillText(areaStr, sc.x, sc.y + 9);
       }
-    });
+    }
 
-    // 5. Render Windows
-    (floor.windows || []).forEach((win) => {
-      const pos = worldToScreen(win.position.x, win.position.z);
-      const winHalfScr = (win.width * zoom) / 2;
-      const isSelected = selectedEntity.type === 'window' && selectedEntity.id === win.id;
-
+    // 2. Furniture
+    for (const f of floor.furniture) {
+      const isSel = selectedEntity.type === 'furniture' && selectedEntity.id === f.id;
+      const sc = worldToScreen(f.position.x, f.position.z);
       ctx.save();
-      ctx.translate(pos.x, pos.y);
-      ctx.fillStyle = isSelected ? '#00F0FF' : '#10B981';
-      ctx.fillRect(-winHalfScr, -4, win.width * zoom, 8);
-      ctx.strokeStyle = '#0A0D14';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(-winHalfScr, -4, win.width * zoom, 8);
-      ctx.restore();
-    });
-
-    // 6. Render Doors
-    (floor.doors || []).forEach((door) => {
-      const pos = worldToScreen(door.position.x, door.position.z);
-      const doorRadiusScr = door.width * zoom;
-      const isSelected = selectedEntity.type === 'door' && selectedEntity.id === door.id;
-
-      ctx.save();
-      ctx.translate(pos.x, pos.y);
-      ctx.beginPath();
-      ctx.arc(0, 0, doorRadiusScr, 0, Math.PI / 2);
-      ctx.strokeStyle = isSelected ? '#00F0FF' : '#F59E0B';
+      ctx.translate(sc.x, sc.y);
+      ctx.rotate(-f.rotation_y);
+      ctx.fillStyle = isSel ? 'rgba(0,240,255,0.28)' : 'rgba(148,163,184,0.22)';
+      ctx.strokeStyle = isSel ? '#00F0FF' : '#64748B';
       ctx.lineWidth = 1.5;
+      const fw = f.width * zoom;
+      const fd = f.depth * zoom;
+      ctx.fillRect(-fw / 2, -fd / 2, fw, fd);
+      ctx.strokeRect(-fw / 2, -fd / 2, fw, fd);
+      if (fw > 26) {
+        ctx.fillStyle = '#E2E8F0';
+        ctx.font = '9px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(f.name, 0, 3);
+      }
+      ctx.restore();
+    }
+
+    // 3. Stairs
+    for (const st of floor.stairs) {
+      const a = worldToScreen(st.start.x, st.start.z);
+      const b = worldToScreen(st.end.x, st.end.z);
+      ctx.save();
+      ctx.strokeStyle = selectedEntity.id === st.id ? '#00F0FF' : '#F59E0B';
+      ctx.lineWidth = st.width * zoom;
+      ctx.globalAlpha = 0.25;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4. Walls
+    for (const wall of floor.walls) {
+      const len = Math.hypot(wall.end.x - wall.start.x, wall.end.z - wall.start.z);
+      if (len < 0.05) continue;
+      const ux = (wall.end.x - wall.start.x) / len;
+      const uz = (wall.end.z - wall.start.z) / len;
+      const { sMin, sMax } = computeWallTrim(wall, floor.walls);
+      const p1 = worldToScreen(wall.start.x + ux * sMin, wall.start.z + uz * sMin);
+      const p2 = worldToScreen(wall.start.x + ux * sMax, wall.start.z + uz * sMax);
+      const isSel = selectedEntity.type === 'wall' && selectedEntity.id === wall.id;
+
+      ctx.strokeStyle = isSel ? '#00F0FF' : wall.wall_type === 'exterior' ? '#F8FAFC' : '#CBD5E1';
+      ctx.lineWidth = Math.max(2.5, wall.thickness * zoom);
+      ctx.lineCap = 'butt';
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+
+      if ((isSel || (len >= 2.2 && zoom >= 28)) && len * zoom >= 48) {
+        const nx = -uz;
+        const nz = ux;
+        const mid = worldToScreen((wall.start.x + wall.end.x) / 2, (wall.start.z + wall.end.z) / 2);
+        const lx = mid.x + nx * 13;
+        const ly = mid.y + nz * 13;
+        ctx.fillStyle = 'rgba(10, 13, 20, 0.82)';
+        ctx.fillRect(lx - 19, ly - 7, 38, 13);
+        ctx.fillStyle = isSel ? '#00F0FF' : '#94A3B8';
+        ctx.font = '600 9px JetBrains Mono, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(formatDist(len), lx, ly + 3);
+      }
+    }
+
+    // 5. Columns
+    for (const col of floor.columns) {
+      const sc = worldToScreen(col.position.x, col.position.z);
+      const sz = col.radius_or_size * zoom;
+      ctx.fillStyle = selectedEntity.id === col.id ? '#00F0FF' : '#E2E8F0';
+      if (col.shape === 'round') {
+        ctx.beginPath(); ctx.arc(sc.x, sc.y, sz / 2, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.fillRect(sc.x - sz / 2, sc.y - sz / 2, sz, sz);
+      }
+    }
+
+    // 6. Doors
+    for (const d of floor.doors) {
+      const host = floor.walls.find((w) => w.id === d.wall_id);
+      const angle = host ? Math.atan2(host.end.z - host.start.z, host.end.x - host.start.x) : 0;
+      const sc = worldToScreen(d.position.x, d.position.z);
+      const dw = d.width * zoom;
+      const wallPx = (host ? host.thickness : 0.18) * zoom;
+      const isSel = selectedEntity.type === 'door' && selectedEntity.id === d.id;
+
+      ctx.save();
+      ctx.translate(sc.x, sc.y);
+      ctx.rotate(angle);
+      ctx.fillStyle = '#0A0D14';
+      ctx.fillRect(-dw / 2, -wallPx / 2 - 1, dw, wallPx + 2);
+      const dir = d.swing_direction === 'left' ? -1 : 1;
+      ctx.strokeStyle = isSel ? '#00F0FF' : '#38BDF8';
+      ctx.lineWidth = 1.4;
       ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(-dw / 2, 0, dw, dir < 0 ? -Math.PI / 2 : 0, dir < 0 ? 0 : Math.PI / 2);
       ctx.stroke();
       ctx.setLineDash([]);
-
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(doorRadiusScr, 0);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = isSelected ? '#00F0FF' : '#F59E0B';
+      ctx.moveTo(-dw / 2, 0);
+      ctx.lineTo(-dw / 2, dir * dw);
       ctx.stroke();
       ctx.restore();
-    });
+    }
 
-    // 7. Render Stairs
-    (floor.stairs || []).forEach((stair) => {
-      const p1 = worldToScreen(stair.start.x, stair.start.z);
-      const p2 = worldToScreen(stair.end.x, stair.end.z);
-      const wScr = (stair.width || 0.9) * zoom;
-      const risers = stair.risers_count || 14;
+    // 7. Windows
+    for (const win of floor.windows) {
+      const host = floor.walls.find((w) => w.id === win.wall_id);
+      const angle = host ? Math.atan2(host.end.z - host.start.z, host.end.x - host.start.x) : 0;
+      const sc = worldToScreen(win.position.x, win.position.z);
+      const ww = win.width * zoom;
+      const wallPx = (host ? host.thickness : 0.2) * zoom;
+      const isSel = selectedEntity.type === 'window' && selectedEntity.id === win.id;
 
       ctx.save();
-      const dx = p2.x - p1.x;
-      const dy = p2.y - p1.y;
-      const len = Math.hypot(dx, dy);
-      const angle = Math.atan2(dy, dx);
-
-      ctx.translate(p1.x, p1.y);
+      ctx.translate(sc.x, sc.y);
       ctx.rotate(angle);
-
-      // Boundary box
-      ctx.strokeStyle = '#CBD5E1';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(0, -wScr / 2, len, wScr);
-
-      // Tread lines
-      const stepDist = len / risers;
-      ctx.strokeStyle = '#94A3B8';
-      ctx.lineWidth = 1;
-      for (let i = 1; i < risers; i++) {
-        ctx.beginPath();
-        ctx.moveTo(i * stepDist, -wScr / 2);
-        ctx.lineTo(i * stepDist, wScr / 2);
-        ctx.stroke();
-      }
-
-      // Direction Arrow (UP)
-      ctx.strokeStyle = '#00F0FF';
-      ctx.lineWidth = 2;
+      ctx.fillStyle = '#0A0D14';
+      ctx.fillRect(-ww / 2, -wallPx / 2, ww, wallPx);
+      ctx.strokeStyle = isSel ? '#00F0FF' : '#60A5FA';
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(-ww / 2, -wallPx / 3, ww, (wallPx * 2) / 3);
       ctx.beginPath();
-      ctx.moveTo(stepDist, 0);
-      ctx.lineTo(len - stepDist, 0);
-      ctx.lineTo(len - stepDist - 8, -5);
-      ctx.moveTo(len - stepDist, 0);
-      ctx.lineTo(len - stepDist - 8, 5);
+      ctx.moveTo(-ww / 2, 0);
+      ctx.lineTo(ww / 2, 0);
       ctx.stroke();
-
       ctx.restore();
-    });
+    }
 
-    // 8. Render Columns
-    (floor.columns || []).forEach((col) => {
-      const pos = worldToScreen(col.position.x, col.position.z);
-      const sizeScr = (col.radius_or_size || 0.3) * zoom;
-
+    // 8. Pending Furniture Ghost Preview
+    if (pendingFurniture) {
+      const check = validateFurniturePlacement(
+        {
+          position: cursorWorld,
+          width: pendingFurniture.width,
+          depth: pendingFurniture.depth,
+          rotation_y: pendingFurniture.rotation_y,
+        },
+        floor.walls,
+        floor.furniture
+      );
+      const sc = worldToScreen(cursorWorld.x, cursorWorld.z);
       ctx.save();
-      ctx.translate(pos.x, pos.y);
-      ctx.fillStyle = '#CBD5E1';
-      ctx.strokeStyle = '#00F0FF';
-      ctx.lineWidth = 1.5;
+      ctx.translate(sc.x, sc.y);
+      ctx.rotate(-pendingFurniture.rotation_y);
+      ctx.fillStyle = check.valid ? 'rgba(16,185,129,0.28)' : 'rgba(239,68,68,0.35)';
+      ctx.strokeStyle = check.valid ? '#10B981' : '#EF4444';
+      ctx.lineWidth = 2;
+      const fw = pendingFurniture.width * zoom;
+      const fd = pendingFurniture.depth * zoom;
+      ctx.fillRect(-fw / 2, -fd / 2, fw, fd);
+      ctx.strokeRect(-fw / 2, -fd / 2, fw, fd);
+      ctx.restore();
+    }
 
-      if (col.shape === 'round') {
-        ctx.beginPath();
-        ctx.arc(0, 0, sizeScr / 2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      } else {
-        ctx.fillRect(-sizeScr / 2, -sizeScr / 2, sizeScr, sizeScr);
-        ctx.strokeRect(-sizeScr / 2, -sizeScr / 2, sizeScr, sizeScr);
-      }
-
-      // Center crosshair
+    // 9. Home Robo Companion indicator in 2D
+    if (companionEnabled) {
+      const rsc = worldToScreen(companionPos.x, companionPos.z);
+      ctx.fillStyle = '#00F0FF';
+      ctx.beginPath();
+      ctx.arc(rsc.x, rsc.y, 6, 0, Math.PI * 2);
+      ctx.fill();
       ctx.strokeStyle = '#0A0D14';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(-sizeScr / 2, 0); ctx.lineTo(sizeScr / 2, 0);
-      ctx.moveTo(0, -sizeScr / 2); ctx.lineTo(0, sizeScr / 2);
-      ctx.stroke();
-
-      ctx.restore();
-    });
-
-    // 9. Render Furniture
-    (floor.furniture || []).forEach((item) => {
-      const pos = worldToScreen(item.position.x, item.position.z);
-      const wScr = item.dimensions.x * zoom;
-      const dScr = item.dimensions.z * zoom;
-      const isSelected = selectedEntity.type === 'furniture' && selectedEntity.id === item.id;
-
-      ctx.save();
-      ctx.translate(pos.x, pos.y);
-      ctx.rotate(item.rotation_y);
-
-      ctx.fillStyle = isSelected ? 'rgba(0, 240, 255, 0.3)' : 'rgba(51, 65, 85, 0.7)';
-      ctx.fillRect(-wScr / 2, -dScr / 2, wScr, dScr);
-      ctx.strokeStyle = isSelected ? '#00F0FF' : '#64748B';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(-wScr / 2, -dScr / 2, wScr, dScr);
-
-      ctx.fillStyle = '#F1F5F9';
-      ctx.font = '500 9px Inter';
-      ctx.textAlign = 'center';
-      ctx.fillText(item.name, 0, 3);
-      ctx.restore();
-    });
-
-    // 10. Live Drawing Feedback (Wall & Rect Room)
-    if (activeTool === 'wall' && drawingStart) {
-      const p1 = worldToScreen(drawingStart.x, drawingStart.z);
-      const p2 = worldToScreen(currentMouseWorld.x, currentMouseWorld.z);
-
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-      ctx.strokeStyle = '#00F0FF';
-      ctx.lineWidth = 0.20 * zoom;
-      ctx.lineCap = 'square';
-      ctx.stroke();
-
-      const dx = currentMouseWorld.x - drawingStart.x;
-      const dz = currentMouseWorld.z - drawingStart.z;
-      const distM = Math.hypot(dx, dz);
-      const angleDeg = Math.round(Math.atan2(dz, dx) * (180 / Math.PI));
-
-      ctx.fillStyle = '#00F0FF';
-      ctx.font = '600 12px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(`${formatLength(distM)} (${angleDeg}°)`, (p1.x + p2.x) / 2, (p1.y + p2.y) / 2 - 14);
-    } else if (activeTool === 'rect_room' && drawingStart) {
-      const p1 = worldToScreen(drawingStart.x, drawingStart.z);
-      const p2 = worldToScreen(currentMouseWorld.x, currentMouseWorld.z);
-      const rx = Math.min(p1.x, p2.x);
-      const ry = Math.min(p1.y, p2.y);
-      const rw = Math.abs(p2.x - p1.x);
-      const rh = Math.abs(p2.y - p1.y);
-
-      ctx.fillStyle = 'rgba(0, 240, 255, 0.12)';
-      ctx.fillRect(rx, ry, rw, rh);
-      ctx.strokeStyle = '#00F0FF';
       ctx.lineWidth = 2;
-      ctx.strokeRect(rx, ry, rw, rh);
-
-      const wMeters = Math.abs(currentMouseWorld.x - drawingStart.x);
-      const dMeters = Math.abs(currentMouseWorld.z - drawingStart.z);
-      ctx.fillStyle = '#00F0FF';
-      ctx.font = '600 12px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(`${formatLength(wMeters)} × ${formatLength(dMeters)} (${(wMeters * dMeters).toFixed(1)} m²)`, rx + rw / 2, ry + rh / 2);
-    } else if (activeTool === 'stair' && drawingStart) {
-      const p1 = worldToScreen(drawingStart.x, drawingStart.z);
-      const p2 = worldToScreen(currentMouseWorld.x, currentMouseWorld.z);
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-      ctx.strokeStyle = '#A855F7';
-      ctx.lineWidth = 0.9 * zoom;
       ctx.stroke();
     }
 
-    // 11. Measure / Dimension Tool
-    if (measureStart && measureEnd) {
-      const p1 = worldToScreen(measureStart.x, measureStart.z);
-      const p2 = worldToScreen(measureEnd.x, measureEnd.z);
+    // 10. Live Drawing Previews
+    if (drawStart && (activeTool === 'wall' || activeTool === 'stair')) {
+      const a = worldToScreen(drawStart.x, drawStart.z);
+      const b = worldToScreen(cursorWorld.x, cursorWorld.z);
+      ctx.strokeStyle = activeTool === 'stair' ? '#F59E0B' : '#00F0FF';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      ctx.setLineDash([]);
+      const dist = Math.hypot(cursorWorld.x - drawStart.x, cursorWorld.z - drawStart.z);
+      ctx.fillStyle = '#00F0FF';
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
+      ctx.fillText(formatDist(dist), (a.x + b.x) / 2, (a.y + b.y) / 2 - 10);
+    }
 
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
+    if (drawStart && activeTool === 'rect_room') {
+      const a = worldToScreen(drawStart.x, drawStart.z);
+      const b = worldToScreen(cursorWorld.x, cursorWorld.z);
+      ctx.strokeStyle = '#00F0FF';
+      ctx.fillStyle = 'rgba(0, 240, 255, 0.1)';
+      ctx.lineWidth = 2;
+      ctx.fillRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+      ctx.strokeRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+    }
+
+    if ((activeTool === 'door' || activeTool === 'window') && floor.walls.length > 0) {
+      let bestWall: Wall | null = null;
+      let bestDist = 0.7;
+      for (const w of floor.walls) {
+        const hit = pointToSegmentDist(cursorWorld.x, cursorWorld.z, w.start.x, w.start.z, w.end.x, w.end.z);
+        if (hit.dist < bestDist) {
+          bestDist = hit.dist;
+          bestWall = w;
+        }
+      }
+      if (bestWall) {
+        const len = Math.hypot(bestWall.end.x - bestWall.start.x, bestWall.end.z - bestWall.start.z);
+        const ux = (bestWall.end.x - bestWall.start.x) / len;
+        const uz = (bestWall.end.z - bestWall.start.z) / len;
+        const sProj = (cursorWorld.x - bestWall.start.x) * ux + (cursorWorld.z - bestWall.start.z) * uz;
+        const ow = activeTool === 'door' ? 0.9 : 1.4;
+        const check = validateOpeningOnWall(bestWall, floor.walls, floor.doors, floor.windows, sProj, ow);
+        const sc = worldToScreen(bestWall.start.x + ux * check.clampedS, bestWall.start.z + uz * check.clampedS);
+        const ang = Math.atan2(bestWall.end.z - bestWall.start.z, bestWall.end.x - bestWall.start.x);
+        ctx.save();
+        ctx.translate(sc.x, sc.y);
+        ctx.rotate(ang);
+        ctx.strokeStyle = check.valid ? '#10B981' : '#EF4444';
+        ctx.fillStyle = check.valid ? 'rgba(16,185,129,0.25)' : 'rgba(239,68,68,0.35)';
+        ctx.lineWidth = 2;
+        ctx.fillRect((-ow * zoom) / 2, -6, ow * zoom, 12);
+        ctx.strokeRect((-ow * zoom) / 2, -6, ow * zoom, 12);
+        ctx.restore();
+      }
+    }
+
+    if (measureA) {
+      const a = worldToScreen(measureA.x, measureA.z);
+      const bPt = measureB || cursorWorld;
+      const b = worldToScreen(bPt.x, bPt.z);
       ctx.strokeStyle = '#F59E0B';
       ctx.lineWidth = 2;
-      ctx.setLineDash([6, 4]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      const dist = Math.hypot(measureEnd.x - measureStart.x, measureEnd.z - measureStart.z);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      const d = Math.hypot(bPt.x - measureA.x, bPt.z - measureA.z);
       ctx.fillStyle = '#F59E0B';
-      ctx.font = 'bold 12px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(formatLength(dist), (p1.x + p2.x) / 2, (p1.y + p2.y) / 2 - 10);
+      ctx.font = 'bold 12px JetBrains Mono, monospace';
+      ctx.fillText(formatDist(d), (a.x + b.x) / 2, (a.y + b.y) / 2 - 10);
     }
+  }, [
+    floor,
+    pan,
+    zoom,
+    selectedEntity,
+    activeTool,
+    drawStart,
+    cursorWorld,
+    measureA,
+    measureB,
+    pendingFurniture,
+    companionEnabled,
+    companionPos,
+    showUnderlay,
+    underlayReady,
+    model.calibration.meters_per_pixel,
+    unitSystem,
+    worldToScreen,
+    formatDist,
+  ]);
 
-    // 12. AI Detection Overlay
-    if (showDetectionOverlay) {
-      ctx.fillStyle = 'rgba(0, 240, 255, 0.08)';
-      ctx.fillRect(0, 0, width, height);
-      ctx.fillStyle = '#00F0FF';
-      ctx.font = '600 12px monospace';
-      ctx.textAlign = 'right';
-      ctx.fillText("● AI Computer Vision Detection Overlay Active", width - 20, 30);
-    }
-
-  }, [pan, zoom, model, activeFloorIndex, selectedEntity, activeTool, drawingStart, currentMouseWorld, measureStart, measureEnd, showDetectionOverlay, worldToScreen, unitSystem, formatLength]);
-
-  // Mouse event handlers
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
+    const rect = e.currentTarget.getBoundingClientRect();
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
-    const worldPos = screenToWorld(sx, sy);
 
-    if (e.button === 1 || e.altKey) {
+    if (e.button === 1 || e.button === 2 || e.altKey) {
       setIsPanning(true);
-      setLastMousePos({ x: e.clientX, y: e.clientY });
+      setLastMouse({ x: e.clientX, y: e.clientY });
       return;
     }
 
-    if (e.button === 0) {
-      if (activeTool === 'select') {
-        let found = false;
-        // Check walls
-        for (const w of floor.walls || []) {
-          const d = pointToSegmentDistance(worldPos.x, worldPos.z, w.start.x, w.start.z, w.end.x, w.end.z);
-          if (d <= w.thickness / 2 + 0.15) {
-            setSelectedEntity({ type: 'wall', id: w.id });
-            found = true;
-            break;
-          }
-        }
-        // Check doors
-        if (!found) {
-          for (const d of floor.doors || []) {
-            const dist = Math.hypot(worldPos.x - d.position.x, worldPos.z - d.position.z);
-            if (dist <= d.width / 2 + 0.2) {
-              setSelectedEntity({ type: 'door', id: d.id });
-              found = true;
-              break;
-            }
-          }
-        }
-        // Check rooms
-        if (!found) {
-          for (const r of floor.rooms || []) {
-            if (isPointInPolygon(worldPos, r.polygon)) {
-              setSelectedEntity({ type: 'room', id: r.id });
-              found = true;
-              break;
-            }
-          }
-        }
-        if (!found) {
-          setSelectedEntity({ type: null, id: null });
-        }
-      } else if (activeTool === 'wall') {
-        if (!drawingStart) {
-          setDrawingStart(worldPos);
-        } else {
-          const dist = Math.hypot(worldPos.x - drawingStart.x, worldPos.z - drawingStart.z);
-          if (dist > 0.3) {
-            const newWall: Wall = {
-              id: `wall_${Date.now()}`,
-              floor_id: floor.id,
-              start: drawingStart,
-              end: worldPos,
-              thickness: 0.20,
-              height: floor.height || 2.80,
-              wall_type: 'interior'
-            };
-            addWall(newWall);
-          }
-          setDrawingStart(null);
-        }
-      } else if (activeTool === 'rect_room') {
-        if (!drawingStart) {
-          setDrawingStart(worldPos);
-        } else {
-          const xMin = Math.min(drawingStart.x, worldPos.x);
-          const xMax = Math.max(drawingStart.x, worldPos.x);
-          const zMin = Math.min(drawingStart.z, worldPos.z);
-          const zMax = Math.max(drawingStart.z, worldPos.z);
+    const pt = screenToWorld(sx, sy);
+    const rawPt = screenToWorld(sx, sy, false);
+    clearConflictMessage();
 
-          if (xMax - xMin > 1.0 && zMax - zMin > 1.0) {
-            const h = floor.height || 2.80;
-            // 4 walls
-            addWall({ id: `w_rect_${Date.now()}_1`, floor_id: floor.id, start: { x: xMin, z: zMin }, end: { x: xMax, z: zMin }, thickness: 0.20, height: h, wall_type: 'exterior' });
-            addWall({ id: `w_rect_${Date.now()}_2`, floor_id: floor.id, start: { x: xMax, z: zMin }, end: { x: xMax, z: zMax }, thickness: 0.20, height: h, wall_type: 'exterior' });
-            addWall({ id: `w_rect_${Date.now()}_3`, floor_id: floor.id, start: { x: xMax, z: zMax }, end: { x: xMin, z: zMax }, thickness: 0.20, height: h, wall_type: 'exterior' });
-            addWall({ id: `w_rect_${Date.now()}_4`, floor_id: floor.id, start: { x: xMin, z: zMax }, end: { x: xMin, z: zMin }, thickness: 0.20, height: h, wall_type: 'exterior' });
+    if (pendingFurniture) {
+      placePendingFurnitureAt(pt);
+      return;
+    }
 
-            const areaM2 = (xMax - xMin) * (zMax - zMin);
-            const newRoom: Room = {
-              id: `rm_${Date.now()}`,
-              floor_id: floor.id,
-              name: "New Room",
-              room_type: "living_room",
-              area_sqm: Math.round(areaM2 * 10) / 10,
-              area_sqft: Math.round(areaM2 * 10.7639 * 10) / 10,
-              floor_material: "hardwood_oak",
-              wall_color: "#F8FAFC",
-              polygon: [
-                { x: xMin, z: zMin },
-                { x: xMax, z: zMin },
-                { x: xMax, z: zMax },
-                { x: xMin, z: zMax }
-              ]
-            };
-            addRoom(newRoom);
-            setActiveTool('select');
-          }
-          setDrawingStart(null);
-        }
-      } else if (activeTool === 'door') {
-        for (const w of floor.walls || []) {
-          const d = pointToSegmentDistance(worldPos.x, worldPos.z, w.start.x, w.start.z, w.end.x, w.end.z);
-          if (d <= 0.4) {
-            const newDoor: Door = {
-              id: `door_${Date.now()}`,
-              floor_id: floor.id,
-              wall_id: w.id,
-              position: worldPos,
-              width: 0.90,
-              height: 2.10,
-              swing_direction: 'left',
-              door_type: 'single'
-            };
-            addDoor(newDoor);
-            setActiveTool('select');
-            break;
-          }
-        }
-      } else if (activeTool === 'window') {
-        for (const w of floor.walls || []) {
-          const d = pointToSegmentDistance(worldPos.x, worldPos.z, w.start.x, w.start.z, w.end.x, w.end.z);
-          if (d <= 0.4) {
-            const newWindow: Window = {
-              id: `win_${Date.now()}`,
-              floor_id: floor.id,
-              wall_id: w.id,
-              position: worldPos,
-              width: 1.40,
-              height: 1.40,
-              sill_height: 0.90,
-              window_type: 'casement'
-            };
-            addWindow(newWindow);
-            setActiveTool('select');
-            break;
-          }
-        }
-      } else if (activeTool === 'stair') {
-        if (!drawingStart) {
-          setDrawingStart(worldPos);
-        } else {
-          const newStair: Stair = {
-            id: `stair_${Date.now()}`,
-            floor_id: floor.id,
-            start: drawingStart,
-            end: worldPos,
-            width: 0.9,
-            height: floor.height || 2.8,
-            risers_count: 14,
-            stair_type: 'straight'
-          };
-          addStair(newStair);
-          setDrawingStart(null);
-          setActiveTool('select');
-        }
-      } else if (activeTool === 'column') {
-        const newCol: Column = {
-          id: `col_${Date.now()}`,
-          floor_id: floor.id,
-          position: worldPos,
-          radius_or_size: 0.35,
-          height: floor.height || 2.8,
-          shape: 'square'
-        };
-        addColumn(newCol);
-        setActiveTool('select');
-      } else if (activeTool === 'measure' || activeTool === 'dimension') {
-        if (!measureStart) {
-          setMeasureStart(worldPos);
-          setMeasureEnd(worldPos);
-        } else {
-          setMeasureEnd(worldPos);
-        }
+    if (activeTool === 'select') {
+      const d = floor.doors.find((item) => Math.hypot(item.position.x - rawPt.x, item.position.z - rawPt.z) < 0.55);
+      if (d) { setSelectedEntity({ type: 'door', id: d.id }); return; }
+
+      const win = floor.windows.find((item) => Math.hypot(item.position.x - rawPt.x, item.position.z - rawPt.z) < 0.6);
+      if (win) { setSelectedEntity({ type: 'window', id: win.id }); return; }
+
+      const furn = floor.furniture.find(
+        (f) => Math.abs(f.position.x - rawPt.x) < f.width / 2 + 0.2 && Math.abs(f.position.z - rawPt.z) < f.depth / 2 + 0.2
+      );
+      if (furn) {
+        setSelectedEntity({ type: 'furniture', id: furn.id });
+        setDraggingFurnitureId(furn.id);
+        return;
+      }
+
+      const wall = floor.walls.find(
+        (w) => pointToSegmentDist(rawPt.x, rawPt.z, w.start.x, w.start.z, w.end.x, w.end.z).dist < 0.28
+      );
+      if (wall) { setSelectedEntity({ type: 'wall', id: wall.id }); return; }
+
+      const room = floor.rooms.find((r) => isPointInPolygon(rawPt.x, rawPt.z, r.polygon));
+      if (room) { setSelectedEntity({ type: 'room', id: room.id }); return; }
+
+      setSelectedEntity({ type: null, id: null });
+      setIsPanning(true);
+      setLastMouse({ x: e.clientX, y: e.clientY });
+      return;
+    }
+
+    if (activeTool === 'wall' || activeTool === 'rect_room' || activeTool === 'stair') {
+      if (!drawStart) {
+        setDrawStart(pt);
+      } else {
+        if (activeTool === 'wall') addWall(drawStart, pt);
+        else if (activeTool === 'rect_room') addBoxRoom(drawStart, pt);
+        else if (activeTool === 'stair') addStair(drawStart, pt);
+        setDrawStart(null);
+      }
+      return;
+    }
+
+    if (activeTool === 'door') { addDoorAtPoint(rawPt); return; }
+    if (activeTool === 'window') { addWindowAtPoint(rawPt); return; }
+    if (activeTool === 'column') { addColumn(pt); return; }
+    if (activeTool === 'measure') {
+      if (!measureA || (measureA && measureB)) {
+        setMeasureA(rawPt);
+        setMeasureB(null);
+      } else {
+        setMeasureB(rawPt);
       }
     }
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (isPanning) {
-      const dx = e.clientX - lastMousePos.x;
-      const dy = e.clientY - lastMousePos.y;
-      setPan((p) => ({ x: p.x + dx, y: p.y + dy }));
-      setLastMousePos({ x: e.clientX, y: e.clientY });
+      setPan((p) => ({ x: p.x + e.clientX - lastMouse.x, y: p.y + e.clientY - lastMouse.y }));
+      setLastMouse({ x: e.clientX, y: e.clientY });
       return;
     }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const worldPt = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+    setCursorWorld(worldPt);
 
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    const world = screenToWorld(sx, sy);
-    setCurrentMouseWorld(world);
-
-    if ((activeTool === 'measure' || activeTool === 'dimension') && measureStart) {
-      setMeasureEnd(world);
+    if (draggingFurnitureId) {
+      moveFurniturePosition(draggingFurnitureId, worldPt);
     }
   };
 
   const handleMouseUp = () => {
     setIsPanning(false);
+    setDraggingFurnitureId(null);
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    e.preventDefault();
-    const zoomFactor = e.deltaY < 0 ? 1.12 : 0.88;
-    const newZoom = Math.min(200, Math.max(10, zoom * zoomFactor));
-
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const mouseX = e.clientX - rect.left;
-    const mouseY = e.clientY - rect.top;
-
-    setPan({
-      x: mouseX - (mouseX - pan.x) * (newZoom / zoom),
-      y: mouseY - (mouseY - pan.y) * (newZoom / zoom),
-    });
-    setZoom(newZoom);
+    const factor = e.deltaY < 0 ? 1.12 : 0.9;
+    setZoom((z) => Math.max(10, Math.min(200, z * factor)));
   };
 
+  const measuredMeters =
+    measureA && measureB ? Math.hypot(measureB.x - measureA.x, measureB.z - measureA.z) : 0;
+
   return (
-    <div ref={containerRef} className="relative h-full w-full select-none overflow-hidden bg-[#0A0D14]">
-      {/* 2D Toolbar */}
+    <div className="relative h-full w-full overflow-hidden bg-[#0A0D14]">
       <Toolbar2D
-        onOpenCalibration={() => setIsCalibrationOpen(true)}
-        onResetView={handleResetView}
+        onOpenCalibration={() => setIsCalibOpen(true)}
+        onResetView={fitViewToPlan}
         snapToGrid={snapToGrid}
-        onToggleSnap={() => setSnapToGrid(!snapToGrid)}
+        onToggleSnap={() => setSnapToGrid((s) => !s)}
       />
 
-      {/* Main Canvas */}
+      {pendingFurniture && (
+        <div className="absolute left-3 top-14 z-30 flex items-center gap-2 rounded-xl border border-[#00F0FF]/50 bg-[#070A14]/92 px-3 py-1.5 text-xs text-white shadow-xl backdrop-blur-md">
+          <span>
+            Click room to place <strong className="text-[#00F0FF]">{pendingFurniture.name}</strong>
+          </span>
+          <button
+            onClick={rotatePendingFurniture}
+            className="flex items-center gap-1 rounded bg-[#161F33] px-2 py-0.5 text-[11px] text-[#00F0FF]"
+          >
+            <RotateCw className="h-3 w-3" /> R
+          </button>
+          <button onClick={() => setPendingFurniture(null)} className="text-[#94A3B8] hover:text-white">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {conflictMessage && (
+        <div className="absolute left-3 top-16 z-30 flex items-center gap-2 rounded-xl border border-[#EF4444]/50 bg-[#7F1D1D]/90 px-3 py-2 text-xs font-medium text-[#FEE2E2] shadow-xl backdrop-blur-md">
+          <AlertTriangle className="h-4 w-4 text-[#FCA5A5]" />
+          <span>{conflictMessage}</span>
+        </div>
+      )}
+
       <canvas
         ref={canvasRef}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         onWheel={handleWheel}
+        onContextMenu={(e) => e.preventDefault()}
         className="h-full w-full cursor-crosshair"
       />
 
-      {/* Calibration Modal */}
-      <CalibrationModal
-        isOpen={isCalibrationOpen}
-        onClose={() => setIsCalibrationOpen(false)}
-        pixelDistance={250}
-      />
-
-      {/* Coordinate & Scale HUD */}
-      <div className="absolute bottom-4 left-4 z-20 flex items-center gap-3 rounded-lg border border-[#1F2942] bg-[#111726]/90 px-3 py-1.5 text-xs text-[#94A3B8] backdrop-blur-md font-mono">
-        <span>X: {formatLength(currentMouseWorld.x)}</span>
-        <span>Z: {formatLength(currentMouseWorld.z)}</span>
-        <span className="text-[#00F0FF]">Scale: {model.calibration.meters_per_pixel.toFixed(4)} m/px</span>
-        <span className="text-[#10B981]">{floor.name}</span>
+      <div className="absolute bottom-3 left-3 rounded-lg border border-[#1F2942] bg-[#0B101D]/85 px-2.5 py-1 font-mono text-[10px] text-[#94A3B8]">
+        X: {cursorWorld.x.toFixed(2)}m · Z: {cursorWorld.z.toFixed(2)}m · Zoom: {Math.round((zoom / 48) * 100)}%
       </div>
+
+      <CalibrationModal
+        isOpen={isCalibOpen}
+        onClose={() => setIsCalibOpen(false)}
+        measuredMeters={measuredMeters}
+      />
     </div>
   );
 };
-
-function pointToSegmentDistance(px: number, pz: number, x1: number, z1: number, x2: number, z2: number): number {
-  const dx = x2 - x1;
-  const dz = z2 - z1;
-  const lenSq = dx * dx + dz * dz;
-  if (lenSq === 0) return Math.hypot(px - x1, pz - z1);
-  const u = Math.max(0, Math.min(1, ((px - x1) * dx + (pz - z1) * dz) / lenSq));
-  const nx = x1 + u * dx;
-  const nz = z1 + u * dz;
-  return Math.hypot(px - nx, pz - nz);
-}
-
-function isPointInPolygon(point: PointXZ, polygon: PointXZ[]): boolean {
-  let inside = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const xi = polygon[i].x, zi = polygon[i].z;
-    const xj = polygon[j].x, zj = polygon[j].z;
-    const intersect = ((zi > point.z) !== (zj > point.z)) &&
-      (point.x < (xj - xi) * (point.z - zi) / (zj - zi) + xi);
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}

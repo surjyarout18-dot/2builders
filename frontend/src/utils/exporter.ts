@@ -1,8 +1,9 @@
 import jsPDF from 'jspdf';
 import { ArchitecturalModel } from '../types/architectural';
+import { computeWallTrim, wallLength } from './geometrySolver';
+import { exportGlbApi, exportObjApi } from '../services/api';
 
-export function downloadFile(content: Blob | string, filename: string, mimeType: string = 'text/plain') {
-  const blob = typeof content === 'string' ? new Blob([content], { type: mimeType }) : content;
+function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -13,269 +14,166 @@ export function downloadFile(content: Blob | string, filename: string, mimeType:
   URL.revokeObjectURL(url);
 }
 
-export async function exportGLB(model: ArchitecturalModel) {
-  try {
-    const res = await fetch(`/api/v1/projects/${model.project_id}/export/glb`);
-    if (res.ok) {
-      const blob = await res.blob();
-      downloadFile(blob, `${model.name.replace(/\s+/g, '_')}.glb`, 'model/gltf-binary');
-      return;
-    }
-  } catch (e) {
-    console.warn("Backend GLB endpoint not reachable, generating client-side export fallback");
-  }
-
-  // Fallback: client-side JSON glTF representation
-  const jsonGltf = JSON.stringify(model, null, 2);
-  downloadFile(jsonGltf, `${model.name.replace(/\s+/g, '_')}_model.json`, 'application/json');
+export function exportProjectJson(model: ArchitecturalModel) {
+  const blob = new Blob([JSON.stringify(model, null, 2)], { type: 'application/json' });
+  triggerDownload(blob, `${model.name.replace(/\s+/g, '_')}.json`);
 }
 
-export async function exportOBJ(model: ArchitecturalModel) {
-  try {
-    const res = await fetch(`/api/v1/projects/${model.project_id}/export/obj`);
-    if (res.ok) {
-      const text = await res.text();
-      downloadFile(text, `${model.name.replace(/\s+/g, '_')}.obj`, 'text/plain');
-      return;
-    }
-  } catch (e) {
-    console.warn("Backend OBJ endpoint not reachable");
-  }
-}
+export function exportFloorPlanSvg(model: ArchitecturalModel, floorIndex = 0) {
+  const floor = model.floors[floorIndex] || model.floors[0];
+  if (!floor) return;
 
-export async function exportDXF(model: ArchitecturalModel) {
-  try {
-    const res = await fetch(`/api/v1/projects/${model.project_id}/export/dxf`);
-    if (res.ok) {
-      const text = await res.text();
-      downloadFile(text, `${model.name.replace(/\s+/g, '_')}.dxf`, 'application/dxf');
-      return;
-    }
-  } catch (e) {
-    console.warn("Backend DXF endpoint not reachable");
-  }
-}
+  const pts = floor.walls.flatMap((w) => [w.start, w.end]);
+  const minX = Math.min(...pts.map((p) => p.x), 0) - 1;
+  const maxX = Math.max(...pts.map((p) => p.x), 10) + 1;
+  const minZ = Math.min(...pts.map((p) => p.z), 0) - 1;
+  const maxZ = Math.max(...pts.map((p) => p.z), 8) + 1;
 
-export function exportSVG(model: ArchitecturalModel) {
-  const floor = model.floors[0];
-  const walls = floor.walls;
-  if (walls.length === 0) return;
+  const scale = 60;
+  const width = (maxX - minX) * scale;
+  const height = (maxZ - minZ) * scale;
+  const sx = (x: number) => ((x - minX) * scale).toFixed(1);
+  const sy = (z: number) => ((z - minZ) * scale).toFixed(1);
 
-  const minX = Math.min(...walls.map(w => Math.min(w.start.x, w.end.x)), 0);
-  const maxX = Math.max(...walls.map(w => Math.max(w.start.x, w.end.x)), 10);
-  const minZ = Math.min(...walls.map(w => Math.min(w.start.z, w.end.z)), 0);
-  const maxZ = Math.max(...walls.map(w => Math.max(w.start.z, w.end.z)), 10);
-
-  const wM = maxX - minX;
-  const hM = maxZ - minZ;
-  const scale = 50; // 50px per meter
-
-  const svgParts = [
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${wM * scale + 60} ${hM * scale + 60}" width="${wM * scale + 60}" height="${hM * scale + 60}" style="background:#0A0D14;font-family:sans-serif">`,
-    `<g transform="translate(30, 30)">`
+  const lines: string[] = [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width.toFixed(0)} ${height.toFixed(0)}" width="${width.toFixed(0)}" height="${height.toFixed(0)}">`,
+    `<rect width="100%" height="100%" fill="#ffffff"/>`,
   ];
 
-  // Rooms
-  floor.rooms.forEach(rm => {
-    if (rm.polygon.length >= 3) {
-      const pts = rm.polygon.map(p => `${(p.x - minX) * scale},${(p.z - minZ) * scale}`).join(' ');
-      svgParts.push(`<polygon points="${pts}" fill="#161F33" stroke="#00F0FF" stroke-width="1.5" opacity="0.7"/>`);
-    }
-  });
+  for (const r of floor.rooms) {
+    if (r.polygon.length < 3) continue;
+    const ptsStr = r.polygon.map((p) => `${sx(p.x)},${sy(p.z)}`).join(' ');
+    const cx = r.polygon.reduce((acc, p) => acc + p.x, 0) / r.polygon.length;
+    const cz = r.polygon.reduce((acc, p) => acc + p.z, 0) / r.polygon.length;
+    lines.push(`<polygon points="${ptsStr}" fill="#F1F5F9" stroke="none"/>`);
+    lines.push(
+      `<text x="${sx(cx)}" y="${sy(cz)}" font-family="sans-serif" font-size="13" font-weight="bold" fill="#0F172A" text-anchor="middle">${r.name} (${r.area_sqm.toFixed(1)}m²)</text>`
+    );
+  }
 
-  // Walls
-  walls.forEach(w => {
-    const x1 = (w.start.x - minX) * scale;
-    const y1 = (w.start.z - minZ) * scale;
-    const x2 = (w.end.x - minX) * scale;
-    const y2 = (w.end.z - minZ) * scale;
-    const thickness = Math.max(3, w.thickness * scale);
-    svgParts.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#E2E8F0" stroke-width="${thickness}" stroke-linecap="square"/>`);
-  });
+  for (const w of floor.walls) {
+    lines.push(
+      `<line x1="${sx(w.start.x)}" y1="${sy(w.start.z)}" x2="${sx(w.end.x)}" y2="${sy(w.end.z)}" stroke="#0F172A" stroke-width="${(w.thickness * scale).toFixed(1)}" stroke-linecap="butt"/>`
+    );
+  }
 
-  svgParts.push(`</g></svg>`);
-  const svgText = svgParts.join('\n');
-  downloadFile(svgText, `${model.name.replace(/\s+/g, '_')}_plan.svg`, 'image/svg+xml');
+  for (const d of floor.doors) {
+    lines.push(
+      `<circle cx="${sx(d.position.x)}" cy="${sy(d.position.z)}" r="${((d.width * scale) / 2).toFixed(1)}" fill="none" stroke="#0284C7" stroke-width="2" stroke-dasharray="4 3"/>`
+    );
+  }
+
+  for (const win of floor.windows) {
+    lines.push(
+      `<circle cx="${sx(win.position.x)}" cy="${sy(win.position.z)}" r="5" fill="#38BDF8" stroke="#0284C7" stroke-width="1.5"/>`
+    );
+  }
+
+  lines.push('</svg>');
+  triggerDownload(new Blob([lines.join('\n')], { type: 'image/svg+xml' }), `${model.name.replace(/\s+/g, '_')}.svg`);
 }
 
-export function exportArchitecturalPDF(model: ArchitecturalModel) {
-  const doc = new jsPDF({
-    orientation: 'landscape',
-    unit: 'mm',
-    format: 'a4'
-  });
+export function exportAutoCadDxf(model: ArchitecturalModel, floorIndex = 0) {
+  const floor = model.floors[floorIndex] || model.floors[0];
+  if (!floor) return;
 
-  const floor = model.floors[0];
-  const totalArea = floor.rooms.reduce((acc, r) => acc + r.area_sqm, 0);
+  const out: string[] = ['0', 'SECTION', '2', 'ENTITIES'];
+  for (const w of floor.walls) {
+    out.push('0', 'LINE', '8', w.wall_type.toUpperCase(), '10', w.start.x.toFixed(4), '20', (-w.start.z).toFixed(4), '30', '0.0', '11', w.end.x.toFixed(4), '21', (-w.end.z).toFixed(4), '31', '0.0');
+  }
+  out.push('0', 'ENDSEC', '0', 'EOF');
+  triggerDownload(new Blob([out.join('\n')], { type: 'application/dxf' }), `${model.name.replace(/\s+/g, '_')}.dxf`);
+}
 
-  // Background
-  doc.setFillColor(10, 13, 20);
-  doc.rect(0, 0, 297, 210, 'F');
-
-  // Title Block Header
-  doc.setTextColor(0, 240, 255);
-  doc.setFontSize(22);
-  doc.text("2BUILDERS PRECISION BLUEPRINT & SPEC SHEET", 20, 25);
-
-  doc.setTextColor(241, 245, 249);
-  doc.setFontSize(14);
-  doc.text(model.name, 20, 35);
-
-  doc.setTextColor(148, 163, 184);
-  doc.setFontSize(10);
-  doc.text(`Generated: ${new Date().toLocaleDateString()} | Units: ${model.unit_system || 'Metric'} | 100% Free Forever Architecture`, 20, 42);
-
-  // Summary Card Box
-  doc.setFillColor(22, 31, 51);
-  doc.roundedRect(20, 50, 257, 26, 3, 3, 'F');
-
-  doc.setTextColor(148, 163, 184);
-  doc.setFontSize(9);
-  doc.text("MEASURED LIVING AREA", 30, 58);
-  doc.text("WALLS & PARTITIONS", 110, 58);
-  doc.text("DOORS & WINDOWS", 170, 58);
-  doc.text("FLOORS / STAIRS", 230, 58);
-
-  doc.setTextColor(0, 240, 255);
-  doc.setFontSize(15);
-  doc.text(`${totalArea.toFixed(1)} m² (${(totalArea * 10.7639).toFixed(0)} sqft)`, 30, 68);
-
-  doc.setTextColor(241, 245, 249);
-  doc.text(`${floor.walls.length} Walls`, 110, 68);
-  doc.text(`${floor.doors.length} Doors / ${floor.windows.length} Windows`, 170, 68);
-  doc.text(`${model.floors.length} Levels / ${(floor.stairs || []).length} Stairs`, 230, 68);
-
-  // Room Schedule Table
-  doc.setTextColor(0, 240, 255);
+export function exportSpecificationPdf(model: ArchitecturalModel) {
+  const doc = new jsPDF();
+  doc.setFontSize(18);
+  doc.text(`2builders — Architectural House Specification`, 14, 20);
   doc.setFontSize(12);
-  doc.text("ROOM SCHEDULE & FINISH SPECIFICATIONS", 20, 92);
+  doc.text(`Project: ${model.name}`, 14, 30);
+  doc.text(`Stories: ${model.floors.length} | Roof: ${model.building.roof.roof_type.toUpperCase()}`, 14, 37);
 
-  doc.setFillColor(31, 41, 66);
-  doc.rect(20, 96, 257, 8, 'F');
-
-  doc.setTextColor(241, 245, 249);
-  doc.setFontSize(9);
-  doc.text("ROOM NAME", 25, 101);
-  doc.text("CATEGORY", 90, 101);
-  doc.text("AREA (m²)", 140, 101);
-  doc.text("AREA (sq ft)", 180, 101);
-  doc.text("FLOOR MATERIAL", 220, 101);
-
-  let currentY = 110;
-  floor.rooms.forEach((r, idx) => {
-    if (idx % 2 === 1) {
-      doc.setFillColor(17, 23, 38);
-      doc.rect(20, currentY - 5, 257, 7, 'F');
+  let y = 50;
+  for (const floor of model.floors) {
+    doc.setFontSize(13);
+    doc.text(`${floor.name} (Elevation ${floor.elevation.toFixed(2)}m, Height ${floor.height.toFixed(2)}m)`, 14, y);
+    y += 7;
+    doc.setFontSize(10);
+    const totalArea = floor.rooms.reduce((s, r) => s + r.area_sqm, 0);
+    const totalWallLen = floor.walls.reduce((s, w) => s + wallLength(w), 0);
+    doc.text(`Walls: ${floor.walls.length} (${totalWallLen.toFixed(1)}m) | Doors: ${floor.doors.length} | Windows: ${floor.windows.length} | Floor Area: ${totalArea.toFixed(1)} m²`, 14, y);
+    y += 7;
+    for (const r of floor.rooms) {
+      doc.text(`• ${r.name} (${r.room_type}): ${r.area_sqm.toFixed(1)} m² / ${r.area_sqft.toFixed(0)} sq ft — ${r.floor_material}`, 18, y);
+      y += 6;
+      if (y > 275) {
+        doc.addPage();
+        y = 20;
+      }
     }
-    doc.setTextColor(241, 245, 249);
-    doc.text(r.name, 25, currentY);
-    doc.setTextColor(148, 163, 184);
-    doc.text(r.room_type, 90, currentY);
-    doc.setTextColor(0, 240, 255);
-    doc.text(`${r.area_sqm.toFixed(1)} m²`, 140, currentY);
-    doc.setTextColor(241, 245, 249);
-    doc.text(`${r.area_sqft.toFixed(1)} sq ft`, 180, currentY);
-    doc.setTextColor(148, 163, 184);
-    doc.text(r.floor_material.replace(/_/g, ' '), 220, currentY);
-
-    currentY += 8;
-  });
-
-  // Footer
-  doc.setFontSize(8);
-  doc.setTextColor(100, 116, 139);
-  doc.text("2builders Open Architecture CAD Engine • 100% Free Forever • Unwatermarked", 20, 200);
-
+    y += 5;
+  }
   doc.save(`${model.name.replace(/\s+/g, '_')}_spec.pdf`);
 }
 
-export function exportCSV(model: ArchitecturalModel) {
-  const rows: string[][] = [];
+function buildClientObj(model: ArchitecturalModel): string {
+  const lines: string[] = [`# 2builders House Export: ${model.name}`];
+  let vOffset = 1;
+  for (const floor of model.floors) {
+    for (const wall of floor.walls) {
+      const len = wallLength(wall);
+      if (len < 0.05) continue;
+      const ux = (wall.end.x - wall.start.x) / len;
+      const uz = (wall.end.z - wall.start.z) / len;
+      const nx = -uz;
+      const nz = ux;
+      const ht = wall.thickness / 2;
+      const { sMin, sMax } = computeWallTrim(wall, floor.walls);
+      const sx = wall.start.x + ux * sMin;
+      const sz = wall.start.z + uz * sMin;
+      const ex = wall.start.x + ux * sMax;
+      const ez = wall.start.z + uz * sMax;
+      const y0 = floor.elevation;
+      const y1 = floor.elevation + wall.height;
 
-  rows.push(["=== 2BUILDERS ARCHITECTURAL SCHEDULE & QUANTITY TAKEOFF ==="]);
-  rows.push(["Project Name", model.name]);
-  rows.push(["Unit System", model.unit_system || "metric"]);
-  rows.push(["Total Floors", `${model.floors.length}`]);
-  rows.push(["Generated Date", new Date().toISOString()]);
-  rows.push([]);
+      const verts = [
+        [sx + nx * ht, y0, sz + nz * ht],
+        [ex + nx * ht, y0, ez + nz * ht],
+        [ex + nx * ht, y1, ez + nz * ht],
+        [sx + nx * ht, y1, sz + nz * ht],
+        [sx - nx * ht, y0, sz - nz * ht],
+        [ex - nx * ht, y0, ez - nz * ht],
+        [ex - nx * ht, y1, ez - nz * ht],
+        [sx - nx * ht, y1, sz - nz * ht],
+      ];
+      lines.push(`o ${wall.id}`);
+      verts.forEach((v) => lines.push(`v ${v[0].toFixed(4)} ${v[1].toFixed(4)} ${v[2].toFixed(4)}`));
+      const faces = [
+        [0, 1, 2, 3],
+        [5, 4, 7, 6],
+        [3, 2, 6, 7],
+        [4, 5, 1, 0],
+        [4, 0, 3, 7],
+        [1, 5, 6, 2],
+      ];
+      faces.forEach((f) => lines.push(`f ${f[0] + vOffset} ${f[1] + vOffset} ${f[2] + vOffset} ${f[3] + vOffset}`));
+      vOffset += 8;
+    }
+  }
+  return lines.join('\n') + '\n';
+}
 
-  // 1. ROOM SCHEDULE
-  rows.push(["--- ROOM SCHEDULE & AREAS ---"]);
-  rows.push(["Floor", "Room Name", "Room Type", "Area (m²)", "Area (sq ft)", "Floor Finish", "Finish Area +10% Waste (m²)"]);
+export async function exportHouseObj(model: ArchitecturalModel) {
+  try {
+    const obj = await exportObjApi(model);
+    triggerDownload(new Blob([obj], { type: 'text/plain' }), `${model.name.replace(/\s+/g, '_')}.obj`);
+  } catch {
+    const obj = buildClientObj(model);
+    triggerDownload(new Blob([obj], { type: 'text/plain' }), `${model.name.replace(/\s+/g, '_')}.obj`);
+  }
+}
 
-  let totalM2 = 0;
-  let totalSqft = 0;
-
-  model.floors.forEach((f) => {
-    f.rooms.forEach((r) => {
-      totalM2 += r.area_sqm;
-      totalSqft += r.area_sqft;
-      const wasteArea = (r.area_sqm * 1.10).toFixed(2);
-      rows.push([
-        f.name,
-        `"${r.name}"`,
-        r.room_type,
-        r.area_sqm.toFixed(2),
-        r.area_sqft.toFixed(1),
-        `"${r.floor_material.replace(/_/g, ' ')}"`,
-        wasteArea
-      ]);
-    });
-  });
-
-  rows.push(["TOTALS", "", "", totalM2.toFixed(2), totalSqft.toFixed(1), "", (totalM2 * 1.10).toFixed(2)]);
-  rows.push([]);
-
-  // 2. WALL TAKEOFF
-  rows.push(["--- WALL & PARTITION SCHEDULE ---"]);
-  rows.push(["Floor", "Wall ID", "Type", "Length (m)", "Length (ft)", "Thickness (m)", "Height (m)", "Wall Face Area (m²)"]);
-
-  let totalWallLength = 0;
-  let totalWallFaceArea = 0;
-
-  model.floors.forEach((f) => {
-    f.walls.forEach((w) => {
-      const dx = w.end.x - w.start.x;
-      const dz = w.end.z - w.start.z;
-      const lenM = Math.sqrt(dx * dx + dz * dz);
-      const faceArea = lenM * w.height;
-      totalWallLength += lenM;
-      totalWallFaceArea += faceArea;
-      rows.push([
-        f.name,
-        w.id,
-        w.wall_type,
-        lenM.toFixed(2),
-        (lenM * 3.28084).toFixed(2),
-        w.thickness.toFixed(2),
-        w.height.toFixed(2),
-        faceArea.toFixed(2)
-      ]);
-    });
-  });
-
-  rows.push(["TOTALS", "", "", totalWallLength.toFixed(2), (totalWallLength * 3.28084).toFixed(2), "", "", totalWallFaceArea.toFixed(2)]);
-  rows.push([]);
-
-  // 3. FENESTRATION & CIRCULATION SCHEDULE
-  rows.push(["--- DOORS, WINDOWS, STAIRS & COLUMNS ---"]);
-  rows.push(["Floor", "Element Type", "ID", "Dimensions / Rise", "Type / Material"]);
-
-  model.floors.forEach((f) => {
-    f.doors.forEach((d) => {
-      rows.push([f.name, "Door", d.id, `${d.width}m x ${d.height}m`, `${d.door_type} (${d.swing_direction})`]);
-    });
-    f.windows.forEach((w) => {
-      rows.push([f.name, "Window", w.id, `${w.width}m x ${w.height}m (Sill: ${w.sill_height}m)`, w.window_type]);
-    });
-    (f.stairs || []).forEach((st) => {
-      rows.push([f.name, "Staircase", st.id, `Rise: ${st.height}m, Width: ${st.width}m, Risers: ${st.risers_count}`, st.stair_type]);
-    });
-    (f.columns || []).forEach((c) => {
-      rows.push([f.name, "Column", c.id, `Size: ${c.radius_or_size}m, Height: ${c.height}m`, c.shape]);
-    });
-  });
-
-  const csvContent = rows.map((r) => r.join(",")).join("\n");
-  downloadFile(csvContent, `${model.name.replace(/\s+/g, '_')}_quantity_takeoffs.csv`, 'text/csv');
+export async function exportHouseGlb(model: ArchitecturalModel) {
+  const blob = await exportGlbApi(model);
+  triggerDownload(blob, `${model.name.replace(/\s+/g, '_')}.glb`);
 }

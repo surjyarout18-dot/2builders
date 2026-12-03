@@ -1,234 +1,219 @@
 """
-Wall Detection & Vectorization Engine.
-Extracts linear wall candidates, merges collinear segments, and estimates thickness.
+Vector Wall Extraction Engine for 2D Floor Plans.
+Extracts clean rectilinear & diagonal wall centerlines, bridges door/window gaps
+into continuous architectural walls, snaps endpoints cleanly, and records gaps for openings.
 """
 import math
 import cv2
 import numpy as np
 from typing import List, Dict, Any, Tuple
 
+
 class WallDetector:
-    def __init__(self, min_wall_length_px: int = 25, snap_dist_px: float = 18.0):
+    def __init__(self, min_wall_length_px: int = 20, max_opening_gap_px: float = 115.0):
         self.min_wall_length_px = min_wall_length_px
-        self.snap_dist_px = snap_dist_px
+        self.max_opening_gap_px = max_opening_gap_px
 
-    def detect_walls(self, binary_img: np.ndarray) -> Tuple[List[Dict[str, Any]], np.ndarray]:
+    def detect_walls(
+        self, wall_mask: np.ndarray
+    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], np.ndarray]:
         """
-        Detects structural walls from binary floor plan.
         Returns:
-            - walls: list of wall dicts with start, end, thickness, wall_type
-            - wall_mask: clean binary mask containing only structural walls
+          - walls: list of clean, gap-bridged, endpoint-snapped wall dicts
+          - bridged_gaps: list of opening gap dicts (door/window candidates)
+          - clean_mask: morphological wall mask
         """
-        h, w = binary_img.shape[:2]
+        h, w = wall_mask.shape[:2]
+        k_len = max(18, min(h, w) // 42)
+        h_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (k_len, 1))
+        v_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (1, k_len))
 
-        # Extract horizontal and vertical dominant structures using directional morphological kernels
-        kernel_len = max(15, min(h, w) // 50)
-        h_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (kernel_len, 1))
-        v_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (1, kernel_len))
+        h_mask = cv2.morphologyEx(wall_mask, cv2.MORPH_OPEN, h_kernel)
+        v_mask = cv2.morphologyEx(wall_mask, cv2.MORPH_OPEN, v_kernel)
 
-        h_lines = cv2.morphologyEx(binary_img, cv2.MORPH_OPEN, h_kernel)
-        v_lines = cv2.morphologyEx(binary_img, cv2.MORPH_OPEN, v_kernel)
+        hm, hg = self._extract_and_bridge_axis(h_mask, horiz=True)
+        vm, vg = self._extract_and_bridge_axis(v_mask, horiz=False)
 
-        # Merge structural wall regions
-        wall_mask = cv2.bitwise_or(h_lines, v_lines)
-        
-        # Dilate slightly then close to merge dual-line architectural wall representations
-        close_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
-        wall_mask = cv2.morphologyEx(wall_mask, cv2.MORPH_CLOSE, close_kernel)
-
-        # If morphological separation yielded too few pixels (e.g. thin-line plans or sketches),
-        # fall back to using binary_img directly with morphological bridge
-        if np.count_nonzero(wall_mask) < 0.005 * (h * w):
-            wall_mask = cv2.morphologyEx(binary_img, cv2.MORPH_CLOSE, close_kernel)
-
-        # Probabilistic Hough Line Transform to detect line centerlines
-        raw_lines = cv2.HoughLinesP(
-            wall_mask,
-            rho=1,
-            theta=np.pi / 180,
-            threshold=25,
-            minLineLength=self.min_wall_length_px,
-            maxLineGap=20
-        )
-
-        if raw_lines is None:
-            return [], wall_mask
-
-        # Normalize line segments
-        segments: List[Tuple[float, float, float, float]] = []
-        for line in raw_lines:
-            coords = line.flatten()
-            if len(coords) < 4:
-                continue
-            x1, y1, x2, y2 = float(coords[0]), float(coords[1]), float(coords[2]), float(coords[3])
-            # Ensure start point is to the left or top
-            if x1 > x2 or (x1 == x2 and y1 > y2):
-                x1, y1, x2, y2 = x2, y2, x1, y1
-            segments.append((x1, y1, x2, y2))
-
-        # Merge collinear segments
-        merged = self._merge_collinear_segments(segments)
-
-        # Snap endpoints that are close to each other
-        snapped = self._snap_endpoints(merged)
-
-        # Calculate thickness and wall type
-        walls: List[Dict[str, Any]] = []
-        for i, (x1, y1, x2, y2) in enumerate(snapped):
-            dx = x2 - x1
-            dy = y2 - y1
-            length = math.hypot(dx, dy)
-            if length < self.min_wall_length_px:
-                continue
-
-            thickness = self._estimate_thickness(wall_mask, x1, y1, x2, y2)
-            
-            # Exterior walls are typically thicker or touch outer bounds
-            is_exterior = (
-                x1 < 0.15 * w or x2 > 0.85 * w or
-                y1 < 0.15 * h or y2 > 0.85 * h or
-                thickness >= 12.0
-            )
-
-            walls.append({
-                "id": f"wall_{i+1:03d}",
-                "start": (x1, y1),
-                "end": (x2, y2),
-                "thickness_px": thickness,
-                "wall_type": "exterior" if is_exterior else "interior"
+        raw_walls: List[Dict[str, Any]] = []
+        for idx, (horiz, pos, s, e, thick) in enumerate(hm + vm):
+            if horiz:
+                x1, y1, x2, y2 = s, pos, e, pos
+            else:
+                x1, y1, x2, y2 = pos, s, pos, e
+            raw_walls.append({
+                "id": f"wall_{idx + 1:03d}",
+                "start": [x1, y1],
+                "end": [x2, y2],
+                "thickness_px": max(5.0, thick),
+                "horiz": horiz,
             })
 
-        return walls, wall_mask
+        # Fallback to HoughLinesP for diagonal or sketch walls not covered by H/V strips
+        hv_dilated = cv2.dilate(cv2.bitwise_or(h_mask, v_mask), cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7)))
+        diag_rem = cv2.subtract(wall_mask, hv_dilated)
+        if np.count_nonzero(diag_rem) > 0.002 * h * w:
+            lines = cv2.HoughLinesP(
+                diag_rem, 1, np.pi / 180, threshold=25, minLineLength=max(28, k_len), maxLineGap=15
+            )
+            if lines is not None:
+                for line in lines:
+                    x1, y1, x2, y2 = [float(v) for v in line.flatten()[:4]]
+                    ang = abs(math.degrees(math.atan2(y2 - y1, x2 - x1))) % 180
+                    # Only keep genuinely diagonal walls (skip near-H/V remnants)
+                    if 12 < ang < 78 or 102 < ang < 168:
+                        raw_walls.append({
+                            "id": f"wall_{len(raw_walls) + 1:03d}",
+                            "start": [x1, y1],
+                            "end": [x2, y2],
+                            "thickness_px": 7.0,
+                            "horiz": None,
+                        })
 
-    def _merge_collinear_segments(self, segments: List[Tuple[float, float, float, float]]) -> List[Tuple[float, float, float, float]]:
-        merged = list(segments)
-        changed = True
+        # Snap wall endpoints cleanly to nearby corners & perpendicular T-junctions
+        self._snap_corners_and_t_junctions(raw_walls, snap_px=18.0)
 
-        while changed:
-            changed = False
-            i = 0
-            while i < len(merged):
-                j = i + 1
-                while j < len(merged):
-                    s1 = merged[i]
-                    s2 = merged[j]
-                    combined = self._try_merge_two(s1, s2)
-                    if combined is not None:
-                        merged[i] = combined
-                        merged.pop(j)
-                        changed = True
-                    else:
-                        j += 1
-                i += 1
+        # Classify exterior vs interior using outer bounding box of the floor plan
+        all_x = [p for rw in raw_walls for p in (rw["start"][0], rw["end"][0])]
+        all_y = [p for rw in raw_walls for p in (rw["start"][1], rw["end"][1])]
+        min_x, max_x = (min(all_x), max(all_x)) if all_x else (0.0, float(w))
+        min_y, max_y = (min(all_y), max(all_y)) if all_y else (0.0, float(h))
 
-        return merged
+        walls_out: List[Dict[str, Any]] = []
+        for rw in raw_walls:
+            sx, sy = rw["start"]
+            ex, ey = rw["end"]
+            if math.hypot(ex - sx, ey - sy) < self.min_wall_length_px:
+                continue
+            on_outer = (
+                abs(sx - min_x) < 18 or abs(ex - max_x) < 18 or
+                abs(sy - min_y) < 18 or abs(ey - max_y) < 18
+            )
+            is_ext = on_outer or rw["thickness_px"] >= 7.5
+            walls_out.append({
+                "id": rw["id"],
+                "start": (sx, sy),
+                "end": (ex, ey),
+                "thickness_px": rw["thickness_px"],
+                "wall_type": "exterior" if is_ext else "interior",
+            })
 
-    def _try_merge_two(self, s1: Tuple[float, float, float, float], s2: Tuple[float, float, float, float]) -> Any:
-        x1, y1, x2, y2 = s1
-        x3, y3, x4, y4 = s2
+        # Format bridged gaps and attach nearest host wall id
+        gaps_out: List[Dict[str, Any]] = []
+        for horiz, pos, g_start, g_end, g_len in hg + vg:
+            cx = (g_start + g_end) / 2.0 if horiz else pos
+            cy = pos if horiz else (g_start + g_end) / 2.0
+            host_id = self._find_host_wall(cx, cy, walls_out)
+            if host_id:
+                gaps_out.append({
+                    "wall_id": host_id,
+                    "horiz": horiz,
+                    "center": (cx, cy),
+                    "width_px": g_len,
+                })
 
-        dx1, dy1 = x2 - x1, y2 - y1
-        dx2, dy2 = x4 - x3, y4 - y3
+        return walls_out, gaps_out, cv2.bitwise_or(h_mask, v_mask)
 
-        len1 = math.hypot(dx1, dy1)
-        len2 = math.hypot(dx2, dy2)
-        if len1 == 0 or len2 == 0:
-            return None
+    def _extract_and_bridge_axis(
+        self, mask: np.ndarray, horiz: bool
+    ) -> Tuple[List[Tuple[bool, float, float, float, float]], List[Tuple[bool, float, float, float, float]]]:
+        n, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+        raw: List[Tuple[float, float, float, float]] = []
+        for i in range(1, n):
+            x, y, cw, ch, area = stats[i]
+            if horiz and cw >= self.min_wall_length_px and ch <= 32:
+                raw.append((float(x), y + ch / 2.0, float(x + cw), float(ch)))
+            elif not horiz and ch >= self.min_wall_length_px and cw <= 32:
+                raw.append((float(y), x + cw / 2.0, float(y + ch), float(cw)))
 
-        # Check angle alignment (dot product of unit vectors)
-        dot = abs((dx1 * dx2 + dy1 * dy2) / (len1 * len2))
-        if dot < 0.96:  # Angle > ~16 degrees
-            return None
+        raw.sort(key=lambda s: (s[1], s[0]))
+        groups: List[List[Tuple[float, float, float, float]]] = []
+        for seg in raw:
+            placed = False
+            for g in groups:
+                if abs(g[0][1] - seg[1]) <= 9.0:
+                    g.append(seg)
+                    placed = True
+                    break
+            if not placed:
+                groups.append([seg])
 
-        # Orthogonal distance from s2 points to s1 line
-        dist1 = self._point_to_line_dist(x3, y3, x1, y1, x2, y2)
-        dist2 = self._point_to_line_dist(x4, y4, x1, y1, x2, y2)
-        if dist1 > 15.0 or dist2 > 15.0:
-            return None
+        merged: List[Tuple[bool, float, float, float, float]] = []
+        gaps: List[Tuple[bool, float, float, float, float]] = []
 
-        # Project all 4 points onto the line axis and find extent
-        points = [(x1, y1), (x2, y2), (x3, y3), (x4, y4)]
-        # Sort along primary axis (dx or dy)
-        if abs(dx1) >= abs(dy1):
-            points.sort(key=lambda p: p[0])
-        else:
-            points.sort(key=lambda p: p[1])
+        for g in groups:
+            g.sort(key=lambda s: s[0])
+            pos = sum(s[1] for s in g) / len(g)
+            cur_s, _, cur_e, cur_t = g[0]
+            for s, _, e, t in g[1:]:
+                gap = s - cur_e
+                if -8.0 <= gap <= self.max_opening_gap_px:
+                    if gap >= 16.0:
+                        gaps.append((horiz, pos, cur_e, s, gap))
+                    cur_e = max(cur_e, e)
+                    cur_t = max(cur_t, t)
+                else:
+                    merged.append((horiz, pos, cur_s, cur_e, cur_t))
+                    cur_s, cur_e, cur_t = s, e, t
+            merged.append((horiz, pos, cur_s, cur_e, cur_t))
 
-        p_start, p_end = points[0], points[3]
-        total_span = math.hypot(p_end[0] - p_start[0], p_end[1] - p_start[1])
-        # Only merge if gap between segments is reasonably small (<= 35px)
-        if total_span <= len1 + len2 + 35.0:
-            # Orthogonalize near horizontal or near vertical lines
-            px1, py1 = p_start
-            px2, py2 = p_end
-            if abs(py2 - py1) < 8.0:
-                avg_y = (py1 + py2) / 2.0
-                return (px1, avg_y, px2, avg_y)
-            elif abs(px2 - px1) < 8.0:
-                avg_x = (px1 + px2) / 2.0
-                return (avg_x, py1, avg_x, py2)
-            return (px1, py1, px2, py2)
+        return merged, gaps
 
-        return None
+    def _snap_corners_and_t_junctions(self, walls: List[Dict[str, Any]], snap_px: float = 18.0) -> None:
+        # 1. Snap nearby endpoints together
+        pts: List[List[float]] = []
+        for w in walls:
+            pts.append(w["start"])
+            pts.append(w["end"])
+        for i in range(len(pts)):
+            for j in range(i + 1, len(pts)):
+                if math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]) <= snap_px:
+                    ax = (pts[i][0] + pts[j][0]) / 2.0
+                    ay = (pts[i][1] + pts[j][1]) / 2.0
+                    pts[i][0], pts[i][1] = ax, ay
+                    pts[j][0], pts[j][1] = ax, ay
 
-    def _point_to_line_dist(self, px: float, py: float, x1: float, y1: float, x2: float, y2: float) -> float:
-        dx, dy = x2 - x1, y2 - y1
-        line_len_sq = dx * dx + dy * dy
-        if line_len_sq == 0:
-            return math.hypot(px - x1, py - y1)
-        u = ((px - x1) * dx + (py - y1) * dy) / line_len_sq
-        u = max(0.0, min(1.0, u))
-        nearest_x = x1 + u * dx
-        nearest_y = y1 + u * dy
-        return math.hypot(px - nearest_x, py - nearest_y)
+        # 2. Snap free endpoints onto nearby orthogonal/crossing walls (closing T-junctions)
+        for idx, w in enumerate(walls):
+            for key in ("start", "end"):
+                px, py = w[key]
+                best_d = snap_px
+                best_pt = None
+                for j, other in enumerate(walls):
+                    if j == idx:
+                        continue
+                    ox1, oy1 = other["start"]
+                    ox2, oy2 = other["end"]
+                    dx, dy = ox2 - ox1, oy2 - oy1
+                    lsq = dx * dx + dy * dy
+                    if lsq < 1e-4:
+                        continue
+                    # Extend segment slightly by snap_px to catch near-corners cleanly
+                    t = ((px - ox1) * dx + (py - oy1) * dy) / lsq
+                    seg_len = math.sqrt(lsq)
+                    ext = snap_px / seg_len
+                    if -ext <= t <= 1.0 + ext:
+                        tc = max(0.0, min(1.0, t))
+                        qx, qy = ox1 + tc * dx, oy1 + tc * dy
+                        d = math.hypot(px - qx, py - qy)
+                        if d < best_d:
+                            best_d = d
+                            best_pt = (qx, qy)
+                if best_pt is not None:
+                    w[key][0], w[key][1] = best_pt
 
-    def _snap_endpoints(self, segments: List[Tuple[float, float, float, float]]) -> List[Tuple[float, float, float, float]]:
-        """Snaps endpoints that are within snap_dist_px to form closed corners."""
-        endpoints = []
-        for s in segments:
-            endpoints.append([s[0], s[1]])
-            endpoints.append([s[2], s[3]])
-
-        # Cluster endpoints
-        for i in range(len(endpoints)):
-            for j in range(i + 1, len(endpoints)):
-                d = math.hypot(endpoints[i][0] - endpoints[j][0], endpoints[i][1] - endpoints[j][1])
-                if d <= self.snap_dist_px:
-                    # Snap both to their midpoint
-                    avg_x = (endpoints[i][0] + endpoints[j][0]) / 2.0
-                    avg_y = (endpoints[i][1] + endpoints[j][1]) / 2.0
-                    endpoints[i][0] = avg_x
-                    endpoints[i][1] = avg_y
-                    endpoints[j][0] = avg_x
-                    endpoints[j][1] = avg_y
-
-        snapped = []
-        for i in range(len(segments)):
-            snapped.append((
-                endpoints[2 * i][0], endpoints[2 * i][1],
-                endpoints[2 * i + 1][0], endpoints[2 * i + 1][1]
-            ))
-        return snapped
-
-    def _estimate_thickness(self, wall_mask: np.ndarray, x1: float, y1: float, x2: float, y2: float) -> float:
-        """Samples perpendicular intensity across wall midpoint to calculate thickness in pixels."""
-        h, w = wall_mask.shape[:2]
-        mx, my = (x1 + x2) / 2.0, (y1 + y2) / 2.0
-        dx, dy = x2 - x1, y2 - y1
-        length = math.hypot(dx, dy)
-        if length == 0:
-            return 10.0
-
-        # Perpendicular unit vector
-        nx = -dy / length
-        ny = dx / length
-
-        count = 0
-        for step in range(-25, 26):
-            sx = int(round(mx + nx * step))
-            sy = int(round(my + ny * step))
-            if 0 <= sx < w and 0 <= sy < h:
-                if wall_mask[sy, sx] > 128:
-                    count += 1
-
-        return float(max(6, min(count, 35)))
+    def _find_host_wall(self, cx: float, cy: float, walls: List[Dict[str, Any]]) -> str:
+        best_id = ""
+        best_d = 18.0
+        for w in walls:
+            x1, y1 = w["start"]
+            x2, y2 = w["end"]
+            dx, dy = x2 - x1, y2 - y1
+            lsq = dx * dx + dy * dy
+            if lsq < 1e-4:
+                continue
+            t = max(0.0, min(1.0, ((cx - x1) * dx + (cy - y1) * dy) / lsq))
+            d = math.hypot(cx - (x1 + t * dx), cy - (y1 + t * dy))
+            if d < best_d:
+                best_d = d
+                best_id = w["id"]
+        return best_id

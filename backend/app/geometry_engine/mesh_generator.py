@@ -1,305 +1,187 @@
 """
-3D Mesh Generation Engine.
-Generates parametric vertices, normals, UVs, and indices for walls with cutouts, floors, and ceilings.
+Parametric 3D Mesh Generator for 2builders.
+Produces watertight, zero-overlap wall, floor, and opening meshes for export and preview.
 """
 import math
-from typing import List, Dict, Any, Tuple, Optional
+from typing import List, Dict, Any, Tuple
 from shapely.geometry import Polygon
 from shapely.ops import triangulate
-from backend.app.schemas import WallSchema, DoorSchema, WindowSchema, RoomSchema, PointXZ
+from backend.app.schemas import WallSchema, DoorSchema, WindowSchema, RoomSchema
+from backend.app.geometry_engine.overlap_solver import compute_wall_trim
+
+
+def _add_box(
+    vertices: List[List[float]],
+    normals: List[List[float]],
+    uvs: List[List[float]],
+    indices: List[int],
+    p_start: Tuple[float, float],
+    p_end: Tuple[float, float],
+    y0: float,
+    y1: float,
+    half_t: float,
+    nx: float,
+    nz: float,
+) -> None:
+    """Appends an oriented 3D rectangular prism with outward normals and UVs."""
+    if y1 <= y0 + 1e-4:
+        return
+    sx, sz = p_start
+    ex, ez = p_end
+    seg_len = math.hypot(ex - sx, ez - sz)
+    if seg_len < 1e-4:
+        return
+    ux, uz = (ex - sx) / seg_len, (ez - sz) / seg_len
+    h = y1 - y0
+
+    # 8 corners: front (+n), back (-n)
+    fbl = [sx + nx * half_t, y0, sz + nz * half_t]
+    fbr = [ex + nx * half_t, y0, ez + nz * half_t]
+    ftr = [ex + nx * half_t, y1, ez + nz * half_t]
+    ftl = [sx + nx * half_t, y1, sz + nz * half_t]
+
+    bbl = [sx - nx * half_t, y0, sz - nz * half_t]
+    bbr = [ex - nx * half_t, y0, ez - nz * half_t]
+    btr = [ex - nx * half_t, y1, ez - nz * half_t]
+    btl = [sx - nx * half_t, y1, sz - nz * half_t]
+
+    faces = [
+        ([fbl, fbr, ftr, ftl], [nx, 0.0, nz], seg_len, h),       # Front
+        ([bbr, bbl, btl, btr], [-nx, 0.0, -nz], seg_len, h),     # Back
+        ([ftl, ftr, btr, btl], [0.0, 1.0, 0.0], seg_len, half_t * 2),  # Top
+        ([bbl, bbr, fbr, fbl], [0.0, -1.0, 0.0], seg_len, half_t * 2), # Bottom
+        ([bbl, fbl, ftl, btl], [-ux, 0.0, -uz], half_t * 2, h),  # Left cap
+        ([fbr, bbr, btr, ftr], [ux, 0.0, uz], half_t * 2, h),    # Right cap
+    ]
+
+    for quad, norm, u_scale, v_scale in faces:
+        base = len(vertices)
+        vertices.extend(quad)
+        normals.extend([norm] * 4)
+        uvs.extend([[0.0, 0.0], [u_scale, 0.0], [u_scale, v_scale], [0.0, v_scale]])
+        indices.extend([base, base + 1, base + 2, base, base + 2, base + 3])
+
 
 class MeshGenerator:
-    def __init__(self):
-        pass
+    """Generates non-overlapping 3D building meshes from canonical schemas."""
 
     def generate_wall_mesh(
         self,
         wall: WallSchema,
-        doors: List[DoorSchema] = [],
-        windows: List[WindowSchema] = [],
-        all_walls: List[WallSchema] = []
+        doors: List[DoorSchema] = None,
+        windows: List[WindowSchema] = None,
+        all_walls: List[WallSchema] = None,
+        elevation: float = 0.0,
     ) -> Dict[str, Any]:
-        """
-        Extrudes a wall into 3D with clean boolean-style cutouts for doors and windows.
-        Produces watertight oriented 3D triangle mesh with ZERO overlapping corner blocks.
-        """
+        doors = doors or []
+        windows = windows or []
+        all_walls = all_walls or [wall]
+
         x1, z1 = wall.start.x, wall.start.z
         x2, z2 = wall.end.x, wall.end.z
         dx, dz = x2 - x1, z2 - z1
         wall_len = math.hypot(dx, dz)
-        if wall_len < 0.01:
+        if wall_len < 0.02:
             return {"vertices": [], "normals": [], "uvs": [], "indices": []}
 
-        # Unit vector along wall length (u) and perpendicular normal in XZ plane (n)
         ux, uz = dx / wall_len, dz / wall_len
         nx, nz = -uz, ux
         half_t = wall.thickness / 2.0
         wall_h = wall.height
 
-        # 1. Calculate non-overlapping corner and T-junction trimming (Planova style)
-        trim_start = 0.0
-        trim_end = 0.0
+        s_min, s_max = compute_wall_trim(wall, all_walls)
 
-        if all_walls and len(all_walls) > 1:
-            for other in all_walls:
-                if other.id == wall.id:
-                    continue
-                ox1, oz1 = other.start.x, other.start.z
-                ox2, oz2 = other.end.x, other.end.z
-                odx, odz = ox2 - ox1, oz2 - oz1
-                other_len = math.hypot(odx, odz)
-                if other_len < 0.05:
-                    continue
-                half_other_t = other.thickness / 2.0
-
-                # Check start (x1, z1)
-                dist_s_o1 = math.hypot(x1 - ox1, z1 - oz1)
-                dist_s_o2 = math.hypot(x1 - ox2, z1 - oz2)
-                if dist_s_o1 < 0.08 or dist_s_o2 < 0.08:
-                    is_other_dominant = (
-                        (wall.wall_type == "interior" and other.wall_type == "exterior") or
-                        (wall.wall_type == other.wall_type and (
-                            other_len > wall_len + 0.05 or
-                            (abs(other_len - wall_len) <= 0.05 and wall.id > other.id)
-                        ))
-                    )
-                    if is_other_dominant:
-                        trim_start = max(trim_start, half_other_t)
-                else:
-                    dist_to_other = self._point_to_segment_dist(x1, z1, ox1, oz1, ox2, oz2)
-                    if dist_to_other < half_other_t + 0.04:
-                        trim_start = max(trim_start, half_other_t)
-
-                # Check end (x2, z2)
-                dist_e_o1 = math.hypot(x2 - ox1, z2 - oz1)
-                dist_e_o2 = math.hypot(x2 - ox2, z2 - oz2)
-                if dist_e_o1 < 0.08 or dist_e_o2 < 0.08:
-                    is_other_dominant = (
-                        (wall.wall_type == "interior" and other.wall_type == "exterior") or
-                        (wall.wall_type == other.wall_type and (
-                            other_len > wall_len + 0.05 or
-                            (abs(other_len - wall_len) <= 0.05 and wall.id > other.id)
-                        ))
-                    )
-                    if is_other_dominant:
-                        trim_end = max(trim_end, half_other_t)
-                else:
-                    dist_to_other = self._point_to_segment_dist(x2, z2, ox1, oz1, ox2, oz2)
-                    if dist_to_other < half_other_t + 0.04:
-                        trim_end = max(trim_end, half_other_t)
-
-        trim_start = min(trim_start, wall_len * 0.35)
-        trim_end = min(trim_end, wall_len * 0.35)
-
-        s_min = trim_start
-        s_max = max(s_min + 0.05, wall_len - trim_end)
-
-        # Collect openings along this wall
+        # Collect and clamp hosted openings along [s_min, s_max]
         openings: List[Dict[str, float]] = []
-
-        # Find doors hosted on this wall
         for d in doors:
-            if d.wall_id == wall.id or self._is_point_on_wall(d.position.x, d.position.z, x1, z1, x2, z2):
-                # Project door position along wall
-                s = self._project_point(d.position.x, d.position.z, x1, z1, ux, uz)
-                half_w = d.width / 2.0
-                s_start = max(s_min, min(s_max, s - half_w))
-                s_end = max(s_min, min(s_max, s + half_w))
-                if s_end > s_start:
+            if d.wall_id == wall.id:
+                s = (d.position.x - x1) * ux + (d.position.z - z1) * uz
+                os = max(s_min + 0.04, s - d.width / 2.0)
+                oe = min(s_max - 0.04, s + d.width / 2.0)
+                if oe > os + 0.05:
+                    openings.append({"start": os, "end": oe, "bottom": 0.0, "top": min(wall_h, d.height)})
+
+        for win in windows:
+            if win.wall_id == wall.id:
+                s = (win.position.x - x1) * ux + (win.position.z - z1) * uz
+                os = max(s_min + 0.04, s - win.width / 2.0)
+                oe = min(s_max - 0.04, s + win.width / 2.0)
+                if oe > os + 0.05:
                     openings.append({
-                        "start": s_start,
-                        "end": s_end,
-                        "bottom": 0.0,
-                        "top": min(wall_h, d.height),
-                        "type": "door"
+                        "start": os,
+                        "end": oe,
+                        "bottom": max(0.0, win.sill_height),
+                        "top": min(wall_h, win.sill_height + win.height),
                     })
 
-        # Find windows hosted on this wall
-        for w in windows:
-            if w.wall_id == wall.id or self._is_point_on_wall(w.position.x, w.position.z, x1, z1, x2, z2):
-                s = self._project_point(w.position.x, w.position.z, x1, z1, ux, uz)
-                half_w = w.width / 2.0
-                s_start = max(s_min, min(s_max, s - half_w))
-                s_end = max(s_min, min(s_max, s + half_w))
-                if s_end > s_start:
-                    openings.append({
-                        "start": s_start,
-                        "end": s_end,
-                        "bottom": max(0.0, w.sill_height),
-                        "top": min(wall_h, w.sill_height + w.height),
-                        "type": "window"
-                    })
-
-        # Sort openings by start coordinate
+        # Sort & resolve any tiny residual overlap before slicing
         openings.sort(key=lambda o: o["start"])
-
-        # Subdivide wall into parametric 3D bounding blocks:
-        # A block is defined by: s_min, s_max, y_min, y_max
-        blocks: List[Tuple[float, float, float, float]] = []
-
-        current_s = s_min
+        clean_openings: List[Dict[str, float]] = []
+        cursor = s_min
         for op in openings:
-            op_start = max(s_min, min(s_max, op["start"]))
-            op_end = max(s_min, min(s_max, op["end"]))
-            if op_end <= op_start:
-                continue
+            os = max(op["start"], cursor)
+            oe = op["end"]
+            if oe > os + 0.05:
+                clean_openings.append({**op, "start": os, "end": oe})
+                cursor = oe
 
-            # 1. Solid full-height wall before opening
-            if op_start > current_s + 0.01:
-                blocks.append((current_s, op_start, 0.0, wall_h))
-
-            # 2. Window sill below opening (if bottom > 0)
-            if op["bottom"] > 0.01:
-                blocks.append((op_start, op_end, 0.0, op["bottom"]))
-
-            # 3. Lintel segment above opening (if top < wall_h)
-            if wall_h > op["top"] + 0.01:
-                blocks.append((op_start, op_end, op["top"], wall_h))
-
-            current_s = max(current_s, op_end)
-
-        # Remaining wall after last opening
-        if current_s < s_max - 0.01:
-            blocks.append((current_s, s_max, 0.0, wall_h))
-
-        # If no openings, the whole wall is a single block
-        if not blocks:
-            blocks.append((s_min, s_max, 0.0, wall_h))
-
-        # Build 3D box meshes for each block and concatenate
-        all_vertices: List[List[float]] = []
-        all_normals: List[List[float]] = []
-        all_uvs: List[List[float]] = []
-        all_indices: List[int] = []
-
-        for s_min, s_max, y_min, y_max in blocks:
-            self._add_box_block(
-                x1, z1, ux, uz, nx, nz, half_t,
-                s_min, s_max, y_min, y_max,
-                all_vertices, all_normals, all_uvs, all_indices
-            )
-
-        return {
-            "vertices": all_vertices,
-            "normals": all_normals,
-            "uvs": all_uvs,
-            "indices": all_indices
-        }
-
-    def _add_box_block(
-        self,
-        x1: float, z1: float,
-        ux: float, uz: float,
-        nx: float, nz: float,
-        half_t: float,
-        s0: float, s1: float,
-        y0: float, y1: float,
-        vertices: List[List[float]],
-        normals: List[List[float]],
-        uvs: List[List[float]],
-        indices: List[int]
-    ):
-        """Creates an extruded 3D oriented box with 6 faces."""
-        # Calculate the 4 base corners in XZ plane
-        # c0: s0, -half_t; c1: s1, -half_t; c2: s1, +half_t; c3: s0, +half_t
-        def get_pos(s: float, t_side: float, y: float):
-            px = x1 + s * ux + t_side * nx
-            pz = z1 + s * uz + t_side * nz
-            return [round(px, 4), round(y, 4), round(pz, 4)]
-
-        # 8 box corners
-        p0 = get_pos(s0, -half_t, y0)
-        p1 = get_pos(s1, -half_t, y0)
-        p2 = get_pos(s1, +half_t, y0)
-        p3 = get_pos(s0, +half_t, y0)
-        p4 = get_pos(s0, -half_t, y1)
-        p5 = get_pos(s1, -half_t, y1)
-        p6 = get_pos(s1, +half_t, y1)
-        p7 = get_pos(s0, +half_t, y1)
-
-        # 6 faces: (4 corners, normal vector)
-        # Front (-half_t)
-        faces = [
-            ([p0, p1, p5, p4], [-nx, 0.0, -nz]),
-            # Back (+half_t)
-            ([p2, p3, p7, p6], [nx, 0.0, nz]),
-            # Top
-            ([p4, p5, p6, p7], [0.0, 1.0, 0.0]),
-            # Bottom
-            ([p3, p2, p1, p0], [0.0, -1.0, 0.0]),
-            # Start cap (s0)
-            ([p3, p0, p4, p7], [-ux, 0.0, -uz]),
-            # End cap (s1)
-            ([p1, p2, p6, p5], [ux, 0.0, uz]),
-        ]
-
-        for pts, norm in faces:
-            base_idx = len(vertices)
-            for i, pt in enumerate(pts):
-                vertices.append(pt)
-                normals.append(norm)
-            uvs.extend([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]])
-            # Two triangles per face (0, 1, 2) and (0, 2, 3)
-            indices.extend([
-                base_idx, base_idx + 1, base_idx + 2,
-                base_idx, base_idx + 2, base_idx + 3
-            ])
-
-    def generate_floor_mesh(self, room: RoomSchema, elevation: float = 0.0) -> Dict[str, Any]:
-        """Triangulates the room polygon into a 3D floor slab."""
-        if len(room.polygon) < 3:
-            return {"vertices": [], "normals": [], "uvs": [], "indices": []}
-
-        coords = [(pt.x, pt.z) for pt in room.polygon]
-        poly = Polygon(coords)
-        if not poly.is_valid:
-            poly = poly.buffer(0)
-        if poly.is_empty:
-            return {"vertices": [], "normals": [], "uvs": [], "indices": []}
-
-        # Triangulate polygon using Shapely Delaunay triangulation
-        triangles = triangulate(poly)
         vertices: List[List[float]] = []
         normals: List[List[float]] = []
         uvs: List[List[float]] = []
         indices: List[int] = []
 
-        for tri in triangles:
-            # Check if triangle centroid is inside the room polygon
-            if poly.contains(tri.centroid):
-                pts = list(tri.exterior.coords)[:3]
-                base_idx = len(vertices)
-                for pt in pts:
-                    vertices.append([round(pt[0], 4), round(elevation, 4), round(pt[1], 4)])
-                    normals.append([0.0, 1.0, 0.0])
-                    uvs.append([round(pt[0] / 3.0, 4), round(pt[1] / 3.0, 4)])
-                indices.extend([base_idx, base_idx + 1, base_idx + 2])
+        def pt(s: float) -> Tuple[float, float]:
+            return (x1 + ux * s, z1 + uz * s)
 
-        return {
-            "vertices": vertices,
-            "normals": normals,
-            "uvs": uvs,
-            "indices": indices
-        }
+        cur = s_min
+        for op in clean_openings:
+            if op["start"] > cur + 0.01:
+                _add_box(vertices, normals, uvs, indices, pt(cur), pt(op["start"]), elevation, elevation + wall_h, half_t, nx, nz)
+            if op["bottom"] > 0.01:
+                _add_box(vertices, normals, uvs, indices, pt(op["start"]), pt(op["end"]), elevation, elevation + op["bottom"], half_t, nx, nz)
+            if op["top"] < wall_h - 0.01:
+                _add_box(vertices, normals, uvs, indices, pt(op["start"]), pt(op["end"]), elevation + op["top"], elevation + wall_h, half_t, nx, nz)
+            cur = op["end"]
 
-    def _is_point_on_wall(self, px: float, pz: float, x1: float, z1: float, x2: float, z2: float) -> bool:
-        dx, dz = x2 - x1, z2 - z1
-        sq = dx * dx + dz * dz
-        if sq == 0:
-            return False
-        u = max(0.0, min(1.0, ((px - x1) * dx + (pz - z1) * dz) / sq))
-        nx = x1 + u * dx
-        nz = z1 + u * dz
-        return math.hypot(px - nx, pz - nz) < 0.25
+        if cur < s_max - 0.01:
+            _add_box(vertices, normals, uvs, indices, pt(cur), pt(s_max), elevation, elevation + wall_h, half_t, nx, nz)
 
-    def _project_point(self, px: float, pz: float, x1: float, z1: float, ux: float, uz: float) -> float:
-        return (px - x1) * ux + (pz - z1) * uz
+        return {"vertices": vertices, "normals": normals, "uvs": uvs, "indices": indices}
 
-    @staticmethod
-    def _point_to_segment_dist(px: float, pz: float, x1: float, z1: float, x2: float, z2: float) -> float:
-        dx, dz = x2 - x1, z2 - z1
-        len_sq = dx * dx + dz * dz
-        if len_sq == 0:
-            return math.hypot(px - x1, pz - z1)
-        u = max(0.0, min(1.0, ((px - x1) * dx + (pz - z1) * dz) / len_sq))
-        return math.hypot(px - (x1 + u * dx), pz - (z1 + u * dz))
+    def generate_room_floor_mesh(self, room: RoomSchema, elevation: float = 0.0) -> Dict[str, Any]:
+        """Triangulates a room polygon into a horizontal 3D floor slab mesh."""
+        if len(room.polygon) < 3:
+            return {"vertices": [], "normals": [], "uvs": [], "indices": []}
+
+        poly = Polygon([(p.x, p.z) for p in room.polygon])
+        if not poly.is_valid:
+            poly = poly.buffer(0)
+        if poly.is_empty or poly.area < 0.05:
+            return {"vertices": [], "normals": [], "uvs": [], "indices": []}
+
+        vertices: List[List[float]] = []
+        normals: List[List[float]] = []
+        uvs: List[List[float]] = []
+        indices: List[int] = []
+
+        for tri in triangulate(poly):
+            if not poly.contains(tri.representative_point()):
+                continue
+            coords = list(tri.exterior.coords)[:3]
+            if len(coords) < 3:
+                continue
+            # Ensure upward normal (+Y)
+            ax, az = coords[0]
+            bx, bz = coords[1]
+            cx, cz = coords[2]
+            cross_y = (bz - az) * (cx - ax) - (bx - ax) * (cz - az)
+            if cross_y < 0:
+                coords = [coords[0], coords[2], coords[1]]
+            base = len(vertices)
+            for px, pz in coords:
+                vertices.append([px, elevation + 0.01, pz])
+                normals.append([0.0, 1.0, 0.0])
+                uvs.append([px, pz])
+            indices.extend([base, base + 1, base + 2])
+
+        return {"vertices": vertices, "normals": normals, "uvs": uvs, "indices": indices}

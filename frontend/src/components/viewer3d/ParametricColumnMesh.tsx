@@ -1,45 +1,31 @@
 import React from 'react';
 import { Column } from '../../types/architectural';
+import { useFloorPlanStore } from '../../store/useFloorPlanStore';
 
-interface ParametricColumnMeshProps {
-  column: Column;
-  elevation?: number;
-}
-
-export const ParametricColumnMesh: React.FC<ParametricColumnMeshProps> = ({ column, elevation = 0 }) => {
-  const size = column.radius_or_size || 0.3;
-  const height = column.height || 2.8;
-  const yPos = elevation + height / 2;
-
-  if (column.shape === 'round') {
-    return (
-      <mesh
-        position={[column.position.x, yPos, column.position.z]}
-        castShadow
-        receiveShadow
-      >
-        <cylinderGeometry args={[size / 2, size / 2, height, 24]} />
-        <meshStandardMaterial
-          color="#F1F5F9"
-          roughness={0.5}
-          metalness={0.1}
-        />
-      </mesh>
-    );
-  }
+export const ParametricColumnMesh: React.FC<{ column: Column; isDollhouse: boolean }> = ({
+  column,
+  isDollhouse,
+}) => {
+  const { selectedEntity, setSelectedEntity } = useFloorPlanStore();
+  const isSelected = selectedEntity.type === 'column' && selectedEntity.id === column.id;
+  const h = isDollhouse ? Math.min(1.35, column.height * 0.48) : column.height;
 
   return (
     <mesh
-      position={[column.position.x, yPos, column.position.z]}
+      position={[column.position.x, h / 2, column.position.z]}
       castShadow
       receiveShadow
+      onClick={(e) => {
+        e.stopPropagation();
+        setSelectedEntity({ type: 'column', id: column.id });
+      }}
     >
-      <boxGeometry args={[size, height, size]} />
-      <meshStandardMaterial
-        color="#F1F5F9"
-        roughness={0.5}
-        metalness={0.1}
-      />
+      {column.shape === 'round' ? (
+        <cylinderGeometry args={[column.radius_or_size / 2, column.radius_or_size / 2, h, 24]} />
+      ) : (
+        <boxGeometry args={[column.radius_or_size, h, column.radius_or_size]} />
+      )}
+      <meshStandardMaterial color={isSelected ? '#00F0FF' : '#E2E8F0'} roughness={0.5} />
     </mesh>
   );
 };

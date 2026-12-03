@@ -1,1 +1,1 @@
-# backend/app/ai_engine/__init__.py
+"""2builders Computer Vision and AI Floor Plan Synthesis Engine."""
