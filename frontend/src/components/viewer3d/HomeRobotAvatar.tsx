@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import { useFloorPlanStore } from '../../store/useFloorPlanStore';
-import { polygonCentroid } from '../../utils/geometrySolver';
+import { findWalkablePath, isBlockedByWalls, polygonCentroid } from '../../utils/geometrySolver';
 
 export const HomeRobotAvatar: React.FC<{ elevation: number }> = ({ elevation }) => {
   const {
@@ -15,13 +15,17 @@ export const HomeRobotAvatar: React.FC<{ elevation: number }> = ({ elevation }) 
     companionPath,
     setCompanionPos,
     shiftCompanionWaypoint,
+    clearCompanionPath,
     tapNavigateTo,
     isFirstPerson,
   } = useFloorPlanStore();
 
   const groupRef = useRef<THREE.Group>(null);
+  const torsoRef = useRef<THREE.Group>(null);
   const leftLegRef = useRef<THREE.Group>(null);
   const rightLegRef = useRef<THREE.Group>(null);
+  const leftKneeRef = useRef<THREE.Group>(null);
+  const rightKneeRef = useRef<THREE.Group>(null);
   const leftArmRef = useRef<THREE.Group>(null);
   const rightArmRef = useRef<THREE.Group>(null);
   const headRef = useRef<THREE.Group>(null);
@@ -44,7 +48,7 @@ export const HomeRobotAvatar: React.FC<{ elevation: number }> = ({ elevation }) 
     const fl = model.floors[activeFloorIndex] || model.floors[0];
     let isMoving = false;
 
-    if (companionPath.length > 0) {
+    if (companionPath.length > 0 && fl) {
       idleTimerRef.current = 0;
       const target = companionPath[0];
       const dx = target.x - posRef.current.x;
@@ -54,48 +58,72 @@ export const HomeRobotAvatar: React.FC<{ elevation: number }> = ({ elevation }) 
       if (dist < 0.14) {
         shiftCompanionWaypoint();
       } else {
-        isMoving = true;
-        const speed = 1.9;
+        const speed = 1.35;
         const step = Math.min(dist, speed * dt);
-        posRef.current.x += (dx / dist) * step;
-        posRef.current.z += (dz / dist) * step;
-        setCompanionPos({ x: posRef.current.x, z: posRef.current.z });
+        const nx = posRef.current.x + (dx / dist) * step;
+        const nz = posRef.current.z + (dz / dist) * step;
 
-        const desiredYaw = Math.atan2(dx, dz);
-        let diff = desiredYaw - headingRef.current;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        headingRef.current += diff * Math.min(1, dt * 8);
+        // Strictly never walk through walls; only pass through doorways
+        if (!isBlockedByWalls(nx, nz, fl.walls, fl.doors, 0.22)) {
+          isMoving = true;
+          posRef.current.x = nx;
+          posRef.current.z = nz;
+          setCompanionPos({ x: posRef.current.x, z: posRef.current.z });
+
+          const desiredYaw = Math.atan2(dx, dz);
+          let diff = desiredYaw - headingRef.current;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          headingRef.current += diff * Math.min(1, dt * 8);
+        } else {
+          // Stop cleanly instead of clipping through a wall
+          clearCompanionPath();
+        }
       }
     } else if (companionAutoExplore && !isFirstPerson && fl && fl.rooms.length > 1) {
       idleTimerRef.current += dt;
-      if (idleTimerRef.current > 4.5) {
+      if (idleTimerRef.current > 4.8) {
         idleTimerRef.current = 0;
-        const randomRoom = fl.rooms[Math.floor(Math.random() * fl.rooms.length)];
-        if (randomRoom && randomRoom.polygon.length >= 3) {
-          tapNavigateTo(polygonCentroid(randomRoom.polygon), false);
+        const candidates = fl.rooms.filter((r) => r.polygon.length >= 3);
+        if (candidates.length > 0) {
+          const pick = candidates[Math.floor(Math.random() * candidates.length)];
+          const dest = polygonCentroid(pick.polygon);
+          const route = findWalkablePath(posRef.current, dest, fl.walls, fl.doors, fl.rooms);
+          if (route.length > 0) {
+            tapNavigateTo(dest, false);
+          }
         }
       }
     }
 
     const t = state.clock.getElapsedTime();
     if (isMoving) {
-      walkPhaseRef.current += dt * 9.5;
+      walkPhaseRef.current += dt * 7.6;
     } else {
-      walkPhaseRef.current = THREE.MathUtils.lerp(walkPhaseRef.current, 0, 0.1);
+      walkPhaseRef.current = THREE.MathUtils.lerp(walkPhaseRef.current, 0, Math.min(1, dt * 6));
     }
 
-    const swing = isMoving ? Math.sin(walkPhaseRef.current) * 0.55 : 0;
-    const bob = isMoving ? Math.abs(Math.cos(walkPhaseRef.current)) * 0.035 : Math.sin(t * 2.2) * 0.01;
+    const phase = walkPhaseRef.current;
+    const swing = isMoving ? Math.sin(phase) * 0.48 : 0;
+    const bob = isMoving ? Math.abs(Math.cos(phase)) * 0.028 : Math.sin(t * 1.9) * 0.008;
 
     groupRef.current.position.set(posRef.current.x, elevation + bob, posRef.current.z);
     groupRef.current.rotation.y = headingRef.current;
 
+    if (torsoRef.current) {
+      torsoRef.current.rotation.x = THREE.MathUtils.lerp(torsoRef.current.rotation.x, isMoving ? 0.05 : 0, Math.min(1, dt * 8));
+      torsoRef.current.rotation.y = isMoving ? Math.sin(phase) * 0.07 : Math.sin(t * 0.7) * 0.03;
+    }
     if (leftLegRef.current) leftLegRef.current.rotation.x = swing;
     if (rightLegRef.current) rightLegRef.current.rotation.x = -swing;
-    if (leftArmRef.current) leftArmRef.current.rotation.x = -swing * 0.8;
-    if (rightArmRef.current) rightArmRef.current.rotation.x = swing * 0.8;
-    if (headRef.current) headRef.current.rotation.y = isMoving ? 0 : Math.sin(t * 0.9) * 0.25;
+    if (leftKneeRef.current) leftKneeRef.current.rotation.x = isMoving ? Math.max(0, -Math.cos(phase)) * 0.42 : 0;
+    if (rightKneeRef.current) rightKneeRef.current.rotation.x = isMoving ? Math.max(0, Math.cos(phase)) * 0.42 : 0;
+    if (leftArmRef.current) leftArmRef.current.rotation.x = isMoving ? -swing * 0.72 : Math.sin(t * 1.5) * 0.03;
+    if (rightArmRef.current) rightArmRef.current.rotation.x = isMoving ? swing * 0.72 : -Math.sin(t * 1.5) * 0.03;
+    if (headRef.current) {
+      headRef.current.rotation.y = isMoving ? Math.sin(phase * 0.5) * 0.06 : Math.sin(t * 0.85) * 0.28;
+      headRef.current.rotation.x = isMoving ? 0.03 : Math.sin(t * 1.1) * 0.04;
+    }
   });
 
   if (!companionEnabled || isFirstPerson) return null;
@@ -104,81 +132,115 @@ export const HomeRobotAvatar: React.FC<{ elevation: number }> = ({ elevation }) 
     <group ref={groupRef} position={[companionPos.x, elevation, companionPos.z]}>
       {/* Soft Floor Presence Ring */}
       <mesh position={[0, 0.025, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[0.24, 0.34, 32]} />
-        <meshBasicMaterial color="#00F0FF" transparent opacity={0.65} />
+        <ringGeometry args={[0.22, 0.31, 32]} />
+        <meshBasicMaterial color="#00F0FF" transparent opacity={0.5} />
       </mesh>
 
-      {/* Left Leg */}
-      <group ref={leftLegRef} position={[-0.1, 0.72, 0]}>
-        <mesh position={[0, -0.34, 0]} castShadow>
-          <capsuleGeometry args={[0.065, 0.52, 8, 16]} />
-          <meshStandardMaterial color="#334155" roughness={0.45} metalness={0.35} />
+      {/* Articulated Left Leg + Knee */}
+      <group ref={leftLegRef} position={[-0.095, 0.8, 0]}>
+        <mesh position={[0, -0.19, 0]} castShadow>
+          <capsuleGeometry args={[0.06, 0.28, 8, 14]} />
+          <meshStandardMaterial color="#1E293B" roughness={0.65} />
         </mesh>
-        <mesh position={[0, -0.66, 0.04]} castShadow>
-          <boxGeometry args={[0.11, 0.09, 0.2]} />
-          <meshStandardMaterial color="#0F172A" roughness={0.6} />
-        </mesh>
+        <group ref={leftKneeRef} position={[0, -0.38, 0]}>
+          <mesh position={[0, -0.19, 0]} castShadow>
+            <capsuleGeometry args={[0.052, 0.28, 8, 14]} />
+            <meshStandardMaterial color="#1E293B" roughness={0.65} />
+          </mesh>
+          <mesh position={[0, -0.38, 0.035]} castShadow>
+            <boxGeometry args={[0.1, 0.07, 0.19]} />
+            <meshStandardMaterial color="#0F172A" roughness={0.5} />
+          </mesh>
+        </group>
       </group>
 
-      {/* Right Leg */}
-      <group ref={rightLegRef} position={[0.1, 0.72, 0]}>
-        <mesh position={[0, -0.34, 0]} castShadow>
-          <capsuleGeometry args={[0.065, 0.52, 8, 16]} />
-          <meshStandardMaterial color="#334155" roughness={0.45} metalness={0.35} />
+      {/* Articulated Right Leg + Knee */}
+      <group ref={rightLegRef} position={[0.095, 0.8, 0]}>
+        <mesh position={[0, -0.19, 0]} castShadow>
+          <capsuleGeometry args={[0.06, 0.28, 8, 14]} />
+          <meshStandardMaterial color="#1E293B" roughness={0.65} />
         </mesh>
-        <mesh position={[0, -0.66, 0.04]} castShadow>
-          <boxGeometry args={[0.11, 0.09, 0.2]} />
-          <meshStandardMaterial color="#0F172A" roughness={0.6} />
-        </mesh>
+        <group ref={rightKneeRef} position={[0, -0.38, 0]}>
+          <mesh position={[0, -0.19, 0]} castShadow>
+            <capsuleGeometry args={[0.052, 0.28, 8, 14]} />
+            <meshStandardMaterial color="#1E293B" roughness={0.65} />
+          </mesh>
+          <mesh position={[0, -0.38, 0.035]} castShadow>
+            <boxGeometry args={[0.1, 0.07, 0.19]} />
+            <meshStandardMaterial color="#0F172A" roughness={0.5} />
+          </mesh>
+        </group>
       </group>
 
-      {/* Articulated Torso Chassis */}
-      <mesh position={[0, 1.04, 0]} castShadow>
-        <capsuleGeometry args={[0.17, 0.36, 12, 20]} />
-        <meshStandardMaterial color="#F1F5F9" roughness={0.28} metalness={0.25} />
-      </mesh>
-      {/* Chest Core Indicator */}
-      <mesh position={[0, 1.1, 0.165]}>
-        <cylinderGeometry args={[0.045, 0.045, 0.02, 20]} />
-        <meshStandardMaterial color="#00F0FF" emissive="#00F0FF" emissiveIntensity={1.2} />
-      </mesh>
+      {/* Upper Body Group (Torso + Arms + Head) */}
+      <group ref={torsoRef} position={[0, 0.82, 0]}>
+        {/* Jacket / Tailored Torso */}
+        <mesh position={[0, 0.28, 0]} castShadow>
+          <capsuleGeometry args={[0.16, 0.34, 12, 20]} />
+          <meshStandardMaterial color="#334155" roughness={0.48} metalness={0.12} />
+        </mesh>
+        {/* Inner Shirt V-Neck Accent */}
+        <mesh position={[0, 0.39, 0.125]}>
+          <boxGeometry args={[0.12, 0.22, 0.04]} />
+          <meshStandardMaterial color="#F8FAFC" roughness={0.6} />
+        </mesh>
+        {/* Subtle Smart Home Pin */}
+        <mesh position={[0.075, 0.39, 0.16]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.022, 0.022, 0.015, 16]} />
+          <meshStandardMaterial color="#00F0FF" emissive="#00F0FF" emissiveIntensity={1.2} />
+        </mesh>
 
-      {/* Left Arm */}
-      <group ref={leftArmRef} position={[-0.24, 1.24, 0]}>
-        <mesh position={[0, -0.24, 0]} castShadow>
-          <capsuleGeometry args={[0.048, 0.38, 8, 14]} />
-          <meshStandardMaterial color="#CBD5E1" roughness={0.35} metalness={0.3} />
-        </mesh>
-      </group>
+        {/* Left Arm + Hand */}
+        <group ref={leftArmRef} position={[-0.22, 0.45, 0]}>
+          <mesh position={[0, -0.22, 0]} castShadow>
+            <capsuleGeometry args={[0.045, 0.34, 8, 14]} />
+            <meshStandardMaterial color="#334155" roughness={0.5} />
+          </mesh>
+          <mesh position={[0, -0.44, 0]} castShadow>
+            <sphereGeometry args={[0.042, 12, 12]} />
+            <meshStandardMaterial color="#E2B49A" roughness={0.65} />
+          </mesh>
+        </group>
 
-      {/* Right Arm */}
-      <group ref={rightArmRef} position={[0.24, 1.24, 0]}>
-        <mesh position={[0, -0.24, 0]} castShadow>
-          <capsuleGeometry args={[0.048, 0.38, 8, 14]} />
-          <meshStandardMaterial color="#CBD5E1" roughness={0.35} metalness={0.3} />
-        </mesh>
-      </group>
+        {/* Right Arm + Hand */}
+        <group ref={rightArmRef} position={[0.22, 0.45, 0]}>
+          <mesh position={[0, -0.22, 0]} castShadow>
+            <capsuleGeometry args={[0.045, 0.34, 8, 14]} />
+            <meshStandardMaterial color="#334155" roughness={0.5} />
+          </mesh>
+          <mesh position={[0, -0.44, 0]} castShadow>
+            <sphereGeometry args={[0.042, 12, 12]} />
+            <meshStandardMaterial color="#E2B49A" roughness={0.65} />
+          </mesh>
+        </group>
 
-      {/* Friendly Humanoid Robo Head + Visor */}
-      <group ref={headRef} position={[0, 1.5, 0]}>
-        <mesh castShadow>
-          <sphereGeometry args={[0.145, 24, 24]} />
-          <meshStandardMaterial color="#F8FAFC" roughness={0.22} metalness={0.2} />
+        {/* Neck */}
+        <mesh position={[0, 0.56, 0]} castShadow>
+          <cylinderGeometry args={[0.05, 0.058, 0.09, 14]} />
+          <meshStandardMaterial color="#E2B49A" roughness={0.65} />
         </mesh>
-        {/* Dark Visor */}
-        <mesh position={[0, 0.01, 0.105]}>
-          <boxGeometry args={[0.2, 0.085, 0.07]} />
-          <meshStandardMaterial color="#0F172A" roughness={0.1} metalness={0.8} />
-        </mesh>
-        {/* Glowing Eyes */}
-        <mesh position={[-0.048, 0.015, 0.142]}>
-          <sphereGeometry args={[0.018, 12, 12]} />
-          <meshStandardMaterial color="#00F0FF" emissive="#00F0FF" emissiveIntensity={1.8} />
-        </mesh>
-        <mesh position={[0.048, 0.015, 0.142]}>
-          <sphereGeometry args={[0.018, 12, 12]} />
-          <meshStandardMaterial color="#00F0FF" emissive="#00F0FF" emissiveIntensity={1.8} />
-        </mesh>
+
+        {/* Human Head + Hair + Friendly Eyes */}
+        <group ref={headRef} position={[0, 0.71, 0]}>
+          <mesh castShadow>
+            <sphereGeometry args={[0.125, 24, 24]} />
+            <meshStandardMaterial color="#E8BEAC" roughness={0.62} metalness={0.04} />
+          </mesh>
+          {/* Styled Hair Cap */}
+          <mesh position={[0, 0.045, -0.015]} castShadow>
+            <sphereGeometry args={[0.129, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.56]} />
+            <meshStandardMaterial color="#1E293B" roughness={0.75} />
+          </mesh>
+          {/* Eyes */}
+          <mesh position={[-0.042, 0.012, 0.114]}>
+            <sphereGeometry args={[0.014, 10, 10]} />
+            <meshStandardMaterial color="#0F172A" roughness={0.2} />
+          </mesh>
+          <mesh position={[0.042, 0.012, 0.114]}>
+            <sphereGeometry args={[0.014, 10, 10]} />
+            <meshStandardMaterial color="#0F172A" roughness={0.2} />
+          </mesh>
+        </group>
       </group>
 
       {/* Subtle Label */}

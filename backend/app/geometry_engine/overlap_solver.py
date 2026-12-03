@@ -297,6 +297,7 @@ def _resolve_openings_on_walls(
     walls: List[WallSchema],
     doors: List[DoorSchema],
     windows: List[WindowSchema],
+    rooms: Optional[List[RoomSchema]] = None,
 ) -> Tuple[List[DoorSchema], List[WindowSchema], int]:
     """
     Assigns every door & window to its host wall and enforces strictly non-overlapping
@@ -305,12 +306,61 @@ def _resolve_openings_on_walls(
     if not walls:
         return [], [], len(doors) + len(windows)
 
+    doors = list(doors)
     wall_map = {w.id: w for w in walls}
     trim_map = {w.id: compute_wall_trim(w, walls) for w in walls}
 
     # Group openings by closest host wall
     per_wall: Dict[str, List[Dict[str, Any]]] = {w.id: [] for w in walls}
     adjustments = 0
+
+    # Rule: Any window on a wall separating two discovered rooms is actually a connecting door
+    if rooms and windows:
+        from shapely.geometry import Point as ShpPoint
+
+        room_polys = []
+        for r in rooms:
+            if len(r.polygon) >= 3:
+                rp = Polygon([(p.x, p.z) for p in r.polygon])
+                if rp.is_valid and rp.area > 0.4:
+                    room_polys.append(rp)
+        kept_windows: List[WindowSchema] = []
+        for win in windows:
+            host = wall_map.get(win.wall_id) if win.wall_id else None
+            if host is None:
+                host = min(
+                    walls,
+                    key=lambda w: _point_to_seg_dist(
+                        win.position.x, win.position.z, w.start.x, w.start.z, w.end.x, w.end.z
+                    )[0],
+                )
+            if host and room_polys:
+                dx, dz = host.end.x - host.start.x, host.end.z - host.start.z
+                wlen = math.hypot(dx, dz) or 1.0
+                nx, nz = -dz / wlen, dx / wlen
+                offset = max(host.thickness / 2.0 + 0.35, 0.45)
+                p_pos = (win.position.x + nx * offset, win.position.z + nz * offset)
+                p_neg = (win.position.x - nx * offset, win.position.z - nz * offset)
+                in_pos = any(rp.contains(ShpPoint(p_pos)) for rp in room_polys)
+                in_neg = any(rp.contains(ShpPoint(p_neg)) for rp in room_polys)
+                if in_pos and in_neg:
+                    host.wall_type = "interior"
+                    doors.append(
+                        DoorSchema(
+                            id=f"door_conv_{win.id}",
+                            floor_id=win.floor_id,
+                            wall_id=host.id,
+                            position=win.position,
+                            width=max(0.85, min(1.30, win.width)),
+                            height=2.10,
+                            swing_direction="left",
+                            door_type="single",
+                        )
+                    )
+                    adjustments += 1
+                    continue
+            kept_windows.append(win)
+        windows = kept_windows
 
     def assign_item(kind: str, item: Any):
         nonlocal adjustments
@@ -561,8 +611,8 @@ def clean_and_solve_floor(floor: FloorSchema) -> Tuple[FloorSchema, Dict[str, in
         seen_ids.add(w.id)
         w.floor_id = floor.id
 
-    doors, windows, opening_adjustments = _resolve_openings_on_walls(walls, floor.doors, floor.windows)
     rooms, room_fixes = _resolve_room_overlaps(floor.rooms)
+    doors, windows, opening_adjustments = _resolve_openings_on_walls(walls, floor.doors, floor.windows, rooms)
     furniture, furniture_fixes = _resolve_furniture_overlaps(walls, floor.furniture)
 
     solved = FloorSchema(

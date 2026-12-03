@@ -97,15 +97,15 @@ def process_floor_plan(
     wall_detector = WallDetector()
     raw_walls, raw_gaps, clean_mask = wall_detector.detect_walls(wall_candidate_mask)
 
-    opening_detector = OpeningDetector()
-    raw_doors, raw_windows = opening_detector.classify_gaps(
-        metadata["raw_dark"], raw_walls, raw_gaps
-    )
-
     room_detector = RoomDetector()
     raw_rooms = room_detector.detect_rooms_from_walls(raw_walls, effective_scale)
     if not raw_rooms:
         raw_rooms = room_detector.detect_rooms(clean_mask, effective_scale)
+
+    opening_detector = OpeningDetector()
+    raw_doors, raw_windows = opening_detector.classify_gaps(
+        metadata["raw_dark"], raw_walls, raw_gaps, raw_rooms
+    )
 
     walls = [
         WallSchema(

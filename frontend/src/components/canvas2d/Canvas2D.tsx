@@ -497,9 +497,15 @@ export const Canvas2D: React.FC = () => {
       const win = floor.windows.find((item) => Math.hypot(item.position.x - rawPt.x, item.position.z - rawPt.z) < 0.6);
       if (win) { setSelectedEntity({ type: 'window', id: win.id }); return; }
 
-      const furn = floor.furniture.find(
-        (f) => Math.abs(f.position.x - rawPt.x) < f.width / 2 + 0.25 && Math.abs(f.position.z - rawPt.z) < f.depth / 2 + 0.25
-      );
+      const furn = floor.furniture.find((f) => {
+        const dx = rawPt.x - f.position.x;
+        const dz = rawPt.z - f.position.z;
+        const cosR = Math.cos(-f.rotation_y);
+        const sinR = Math.sin(-f.rotation_y);
+        const lx = dx * cosR - dz * sinR;
+        const lz = dx * sinR + dz * cosR;
+        return Math.abs(lx) < f.width / 2 + 0.28 && Math.abs(lz) < f.depth / 2 + 0.28;
+      });
       if (furn) {
         setSelectedEntity({ type: 'furniture', id: furn.id });
         setDraggingFurnitureId(furn.id);

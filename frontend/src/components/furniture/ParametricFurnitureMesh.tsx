@@ -3,9 +3,16 @@ import { FurnitureItem } from '../../types/architectural';
 import { useFloorPlanStore } from '../../store/useFloorPlanStore';
 
 export const ParametricFurnitureMesh: React.FC<{ item: FurnitureItem }> = ({ item }) => {
-  const { selectedEntity, setSelectedEntity } = useFloorPlanStore();
+  const {
+    selectedEntity,
+    setSelectedEntity,
+    draggingFurnitureId3D,
+    setDraggingFurniture3D,
+    isFirstPerson,
+  } = useFloorPlanStore();
   const isSelected = selectedEntity.type === 'furniture' && selectedEntity.id === item.id;
-  const baseColor = isSelected ? '#00F0FF' : item.color || '#64748B';
+  const isDraggingThis = draggingFurnitureId3D === item.id;
+  const baseColor = isDraggingThis ? '#38BDF8' : isSelected ? '#00F0FF' : item.color || '#64748B';
 
   const renderPreset = () => {
     switch (item.preset) {
@@ -146,6 +153,18 @@ export const ParametricFurnitureMesh: React.FC<{ item: FurnitureItem }> = ({ ite
     <group
       position={[item.position.x, 0, item.position.z]}
       rotation={[0, item.rotation_y, 0]}
+      onPointerDown={(e) => {
+        if (isFirstPerson) return;
+        e.stopPropagation();
+        setSelectedEntity({ type: 'furniture', id: item.id });
+        setDraggingFurniture3D(item.id);
+      }}
+      onPointerUp={(e) => {
+        if (draggingFurnitureId3D) {
+          e.stopPropagation();
+          setDraggingFurniture3D(null);
+        }
+      }}
       onClick={(e) => {
         if (e.delta > 6) return;
         e.stopPropagation();
@@ -153,6 +172,12 @@ export const ParametricFurnitureMesh: React.FC<{ item: FurnitureItem }> = ({ ite
       }}
     >
       {renderPreset()}
+      {isSelected && (
+        <mesh position={[0, 0.018, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[Math.max(item.width, item.depth) * 0.55, Math.max(item.width, item.depth) * 0.62, 32]} />
+          <meshBasicMaterial color="#00F0FF" transparent opacity={0.7} />
+        </mesh>
+      )}
     </group>
   );
 };

@@ -87,33 +87,94 @@ export const LightingEnvironment: React.FC = () => {
         </group>
       )}
 
-      {/* Per-Room Warm Lights (respecting each room's light_on switch) */}
-      {(lightingPreset === 'night' || lightingPreset === 'golden') &&
-        model.floors.map((fl) =>
-          fl.rooms.map((room) => {
-            if (room.light_on === false) return null;
-            const c = polygonCentroid(room.polygon);
-            const lampY = isDollhouseView ? fl.elevation + 1.35 : fl.elevation + fl.height - 0.25;
-            return (
-              <group key={`light_${fl.id}_${room.id}`}>
+      {/* Realistic Architectural Ceiling Light Fixtures + Per-Room Warm Illumination */}
+      {model.floors.map((fl) =>
+        fl.rooms.map((room) => {
+          const isOn = room.light_on !== false;
+          const c = polygonCentroid(room.polygon);
+          const mountY = isDollhouseView ? fl.elevation + 1.46 : fl.elevation + fl.height - 0.04;
+          const bulbY = mountY - 0.045;
+          const pointIntensity = !isOn
+            ? 0
+            : lightingPreset === 'night'
+            ? 7.2
+            : lightingPreset === 'golden'
+            ? 3.2
+            : lightingPreset === 'morning'
+            ? 1.8
+            : 1.1;
+
+          const showFixture = !isDollhouseView || fl.id === floor?.id;
+
+          return (
+            <group key={`light_${fl.id}_${room.id}`}>
+              {isOn && (
                 <pointLight
-                  position={[c.x, lampY, c.z]}
-                  color="#FFD394"
-                  intensity={lightingPreset === 'night' ? 6.2 : 1.8}
-                  distance={10.5}
-                  decay={1.7}
+                  position={[c.x, Math.max(fl.elevation + 0.6, bulbY - 0.16), c.z]}
+                  color="#FFE0A3"
+                  intensity={pointIntensity}
+                  distance={11.5}
+                  decay={1.65}
                 />
-                {/* Subtle Warm Lamp Orb when active */}
-                {(!isDollhouseView || fl.id === floor?.id) && (
-                  <mesh position={[c.x, fl.elevation + (isDollhouseView ? 1.42 : fl.height - 0.12), c.z]}>
-                    <sphereGeometry args={[0.1, 14, 14]} />
-                    <meshBasicMaterial color="#FEF08A" />
+              )}
+
+              {showFixture && (
+                <group
+                  position={[c.x, mountY, c.z]}
+                  onClick={(e) => {
+                    if (e.delta > 6) return;
+                    e.stopPropagation();
+                    useFloorPlanStore.getState().toggleRoomLight(room.id);
+                  }}
+                >
+                  {/* Brushed Metal Mounting Trim Ring */}
+                  <mesh position={[0, 0, 0]} castShadow>
+                    <cylinderGeometry args={[0.26, 0.28, 0.032, 32]} />
+                    <meshStandardMaterial color="#334155" metalness={0.78} roughness={0.28} />
                   </mesh>
-                )}
-              </group>
-            );
-          })
-        )}
+
+                  {/* Flush Recessed Brass Inner Collar */}
+                  <mesh position={[0, -0.018, 0]}>
+                    <cylinderGeometry args={[0.23, 0.24, 0.016, 32]} />
+                    <meshStandardMaterial color="#B45309" metalness={0.85} roughness={0.25} />
+                  </mesh>
+
+                  {/* Frosted Acrylic Warm Diffuser Panel */}
+                  <mesh position={[0, -0.032, 0]}>
+                    <cylinderGeometry args={[0.215, 0.205, 0.024, 32]} />
+                    <meshStandardMaterial
+                      color={isOn ? '#FFFBEB' : '#94A3B8'}
+                      emissive={isOn ? '#FCD34D' : '#000000'}
+                      emissiveIntensity={isOn ? 1.85 : 0}
+                      roughness={0.22}
+                    />
+                  </mesh>
+
+                  {/* Center Chrome Finial Cap */}
+                  <mesh position={[0, -0.048, 0]}>
+                    <cylinderGeometry args={[0.032, 0.032, 0.018, 16]} />
+                    <meshStandardMaterial color="#CBD5E1" metalness={0.9} roughness={0.18} />
+                  </mesh>
+
+                  {/* Soft Downward Light Beam Cone at Night / Evening */}
+                  {isOn && (lightingPreset === 'night' || lightingPreset === 'golden') && !isDollhouseView && (
+                    <mesh position={[0, -0.82, 0]}>
+                      <coneGeometry args={[1.05, 1.5, 24, 1, true]} />
+                      <meshBasicMaterial
+                        color="#FDE68A"
+                        transparent
+                        opacity={lightingPreset === 'night' ? 0.055 : 0.025}
+                        depthWrite={false}
+                        side={2}
+                      />
+                    </mesh>
+                  )}
+                </group>
+              )}
+            </group>
+          );
+        })
+      )}
     </>
   );
 };

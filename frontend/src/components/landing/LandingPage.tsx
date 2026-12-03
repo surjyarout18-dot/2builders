@@ -26,6 +26,7 @@ export const LandingPage: React.FC<{ onOpenHousePlans: () => void }> = ({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isConverting, setIsConverting] = useState<boolean>(false);
   const [stepLabel, setStepLabel] = useState<string>('');
+  const [isDragActive, setIsDragActive] = useState<boolean>(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -139,7 +140,33 @@ export const LandingPage: React.FC<{ onOpenHousePlans: () => void }> = ({
               Upload a floor plan image, draw in 2D (in feet or meters), or pick a ready-to-walk 3BHK, 4BHK, 5BHK, or Luxury Villa. Includes starry night sky with moon, per-room light switches, flat roof, doorway walkthrough, and mobile touch controls.
             </p>
 
-            <div className="hero-stagger rounded-2xl border border-[#1F2942] bg-[#0D1322] p-4 sm:p-5 shadow-2xl space-y-3">
+            <div
+              className={`hero-stagger rounded-2xl border p-4 sm:p-5 shadow-2xl space-y-3 transition-colors ${
+                isDragActive ? 'border-[#00F0FF] bg-[#00F0FF]/5' : 'border-[#1F2942] bg-[#0D1322]'
+              }`}
+              onDragEnter={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDragActive(true);
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!isDragActive) setIsDragActive(true);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDragActive(false);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDragActive(false);
+                const dropped = e.dataTransfer?.files?.[0];
+                if (dropped) handleFilePick(dropped);
+              }}
+            >
               <div className="flex items-center justify-between text-xs">
                 <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-[#CBD5E1]">
                   <UploadCloud className="h-4 w-4 text-[#00F0FF]" />
@@ -148,14 +175,20 @@ export const LandingPage: React.FC<{ onOpenHousePlans: () => void }> = ({
                 <span className="font-mono text-[10px] text-[#64748B]">PNG · JPG · WEBP</span>
               </div>
 
-              <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#1F2942] bg-[#070A11] p-4 sm:p-5 text-center cursor-pointer hover:border-[#00F0FF] transition-all">
+              <label
+                className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-4 sm:p-5 text-center cursor-pointer transition-all ${
+                  isDragActive
+                    ? 'border-[#00F0FF] bg-[#00F0FF]/12 scale-[1.01]'
+                    : 'border-[#1F2942] bg-[#070A11] hover:border-[#00F0FF]'
+                }`}
+              >
                 {previewUrl ? (
                   <img src={previewUrl} alt="Uploaded plan" className="max-h-32 sm:max-h-36 rounded-lg object-contain" />
                 ) : (
                   <>
                     <FileImage className="h-7 w-7 text-[#00F0FF] mb-2" />
                     <span className="text-xs font-semibold text-white">
-                      Tap or drop your 2D floor plan image
+                      {isDragActive ? 'Drop floor plan image here' : 'Tap or drag & drop your 2D floor plan image'}
                     </span>
                     <span className="text-[11px] text-[#64748B] mt-1">
                       Extracts walls, doors, windows &amp; rooms automatically

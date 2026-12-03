@@ -95,6 +95,8 @@ interface FloorPlanState {
   companionPos: PointXZ;
   companionPath: PointXZ[];
   tapMarker: PointXZ | null;
+  isDragging3D: boolean;
+  draggingFurnitureId3D: string | null;
   history: ArchitecturalModel[];
   historyIndex: number;
 
@@ -125,6 +127,8 @@ interface FloorPlanState {
   toggleCompanionAutoExplore: () => void;
   setCompanionPos: (pt: PointXZ) => void;
   shiftCompanionWaypoint: () => void;
+  clearCompanionPath: () => void;
+  setDraggingFurniture3D: (id: string | null) => void;
   tapNavigateTo: (pt: PointXZ, moveCamera?: boolean) => void;
 
   setModel: (model: ArchitecturalModel) => void;
@@ -189,7 +193,7 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
   showAllFloors: true,
   selectedEntity: { type: null, id: null },
   unitSystem: initialModel.unit_system || 'imperial',
-  isDollhouseView: true,
+  isDollhouseView: false,
   lightingPreset: 'night',
   isFirstPerson: false,
   walkthroughPosition: { x: initialSpawn.x, y: 1.65, z: initialSpawn.z },
@@ -204,6 +208,8 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
   companionPos: initialSpawn,
   companionPath: [],
   tapMarker: null,
+  isDragging3D: false,
+  draggingFurnitureId3D: null,
   history: [initialModel],
   historyIndex: 0,
 
@@ -322,6 +328,9 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
       const next = s.companionPath.slice(1);
       return { companionPath: next, tapMarker: next.length === 0 ? null : s.tapMarker };
     }),
+  clearCompanionPath: () => set({ companionPath: [], tapMarker: null }),
+  setDraggingFurniture3D: (id) =>
+    set({ draggingFurnitureId3D: id, isDragging3D: id !== null }),
 
   tapNavigateTo: (pt, moveCamera = false) => {
     const s = get();
@@ -331,6 +340,16 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
       ? { x: s.walkthroughPosition.x, z: s.walkthroughPosition.z }
       : s.companionPos;
     const path = findWalkablePath(startPt, pt, fl.walls, fl.doors, fl.rooms);
+
+    if (path.length === 0) {
+      set({
+        companionPath: [],
+        walkthroughPath: [],
+        tapMarker: null,
+        conflictMessage: 'No doorway connects that area — add a door to walk through walls.',
+      });
+      return;
+    }
 
     const updates: Partial<FloorPlanState> = {
       companionPath: path,

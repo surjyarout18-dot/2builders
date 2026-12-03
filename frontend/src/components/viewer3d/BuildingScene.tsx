@@ -133,7 +133,18 @@ export const BuildingScene: React.FC = () => {
     pendingFurniture,
     setPendingFurniture,
     rotatePendingFurniture,
+    isDragging3D,
+    draggingFurnitureId3D,
+    setDraggingFurniture3D,
+    moveFurniturePosition,
   } = useFloorPlanStore();
+
+  useEffect(() => {
+    if (!draggingFurnitureId3D) return;
+    const stopDrag = () => setDraggingFurniture3D(null);
+    window.addEventListener('pointerup', stopDrag);
+    return () => window.removeEventListener('pointerup', stopDrag);
+  }, [draggingFurnitureId3D, setDraggingFurniture3D]);
 
   const controlsRef = useRef<any>(null);
   const [cameraPresetReq, setCameraPresetReq] = React.useState<{
@@ -190,6 +201,7 @@ export const BuildingScene: React.FC = () => {
             <OrbitControls
               ref={controlsRef}
               makeDefault
+              enabled={!isDragging3D}
               enableDamping
               dampingFactor={0.08}
               minDistance={2}
@@ -261,6 +273,25 @@ export const BuildingScene: React.FC = () => {
         })}
 
         {activeFloor && <HomeRobotAvatar elevation={activeFloor.elevation} />}
+
+        {/* Full-floor pointer drag plane active only while repositioning 3D furniture */}
+        {draggingFurnitureId3D && activeFloor && (
+          <mesh
+            position={[0, activeFloor.elevation + 0.02, 0]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            onPointerMove={(e) => {
+              e.stopPropagation();
+              moveFurniturePosition(draggingFurnitureId3D, { x: e.point.x, z: e.point.z });
+            }}
+            onPointerUp={(e) => {
+              e.stopPropagation();
+              setDraggingFurniture3D(null);
+            }}
+          >
+            <planeGeometry args={[200, 200]} />
+            <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+          </mesh>
+        )}
 
         {tapMarker && activeFloor && (
           <mesh position={[tapMarker.x, activeFloor.elevation + 0.03, tapMarker.z]} rotation={[-Math.PI / 2, 0, 0]}>

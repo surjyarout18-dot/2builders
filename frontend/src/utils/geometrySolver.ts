@@ -62,16 +62,16 @@ export function isBlockedByWalls(
   return false;
 }
 
-function segmentCrossesSolidWall(
+export function segmentCrossesSolidWall(
   a: PointXZ,
   b: PointXZ,
   walls: Wall[],
   doors: Door[],
-  radius = 0.16
+  radius = 0.18
 ): boolean {
   const dist = Math.hypot(b.x - a.x, b.z - a.z);
-  const steps = Math.max(2, Math.ceil(dist / 0.18));
-  for (let i = 1; i < steps; i++) {
+  const steps = Math.max(2, Math.ceil(dist / 0.14));
+  for (let i = 1; i <= steps; i++) {
     const t = i / steps;
     const x = a.x + (b.x - a.x) * t;
     const z = a.z + (b.z - a.z) * t;
@@ -83,8 +83,8 @@ function segmentCrossesSolidWall(
 }
 
 /**
- * Computes a walkable path from `start` to `goal` that routes cleanly through doorways
- * between rooms instead of walking through solid walls.
+ * Computes a walkable path from `start` to `goal` that routes strictly through doorways
+ * and around interior corners — returns [] if no wall-free doorway route exists.
  */
 export function findWalkablePath(
   start: PointXZ,
@@ -93,11 +93,14 @@ export function findWalkablePath(
   doors: Door[],
   rooms: Room[]
 ): PointXZ[] {
+  if (isBlockedByWalls(goal.x, goal.z, walls, doors, 0.14)) {
+    return [];
+  }
   if (!segmentCrossesSolidWall(start, goal, walls, doors, 0.16)) {
     return [goal];
   }
 
-  // Build navigation nodes: start, doorway approaches on both sides, room centroids, goal
+  // Build navigation nodes: start, doorway approaches on both sides, room centroids + inset corners, goal
   const nodes: PointXZ[] = [start];
   const wallMap = new Map(walls.map((w) => [w.id, w]));
 
@@ -109,16 +112,31 @@ export function findWalkablePath(
       if (len > 0.1) {
         const nx = -(host.end.z - host.start.z) / len;
         const nz = (host.end.x - host.start.x) / len;
-        const offset = host.thickness / 2 + 0.55;
-        nodes.push({ x: d.position.x + nx * offset, z: d.position.z + nz * offset });
-        nodes.push({ x: d.position.x - nx * offset, z: d.position.z - nz * offset });
+        const offset = Math.max(host.thickness / 2 + 0.55, 0.65);
+        const p1 = { x: d.position.x + nx * offset, z: d.position.z + nz * offset };
+        const p2 = { x: d.position.x - nx * offset, z: d.position.z - nz * offset };
+        if (!isBlockedByWalls(p1.x, p1.z, walls, doors, 0.14)) nodes.push(p1);
+        if (!isBlockedByWalls(p2.x, p2.z, walls, doors, 0.14)) nodes.push(p2);
       }
     }
   }
 
   for (const r of rooms) {
     if (r.polygon.length >= 3) {
-      nodes.push(polygonCentroid(r.polygon));
+      const c = polygonCentroid(r.polygon);
+      if (!isBlockedByWalls(c.x, c.z, walls, doors, 0.14)) {
+        nodes.push(c);
+      }
+      // Inset polygon corners help navigate around L-shaped rooms and hallways
+      for (const p of r.polygon) {
+        const inset = {
+          x: c.x + (p.x - c.x) * 0.68,
+          z: c.z + (p.z - c.z) * 0.68,
+        };
+        if (!isBlockedByWalls(inset.x, inset.z, walls, doors, 0.16)) {
+          nodes.push(inset);
+        }
+      }
     }
   }
 
@@ -142,8 +160,8 @@ export function findWalkablePath(
     for (let v = 0; v < n; v++) {
       if (visited[v] || u === v) continue;
       const d = Math.hypot(nodes[v].x - nodes[u].x, nodes[v].z - nodes[u].z);
-      if (d > 14) continue;
-      if (segmentCrossesSolidWall(nodes[u], nodes[v], walls, doors, 0.14)) continue;
+      if (d > 45) continue;
+      if (segmentCrossesSolidWall(nodes[u], nodes[v], walls, doors, 0.16)) continue;
       if (distArr[u] + d < distArr[v]) {
         distArr[v] = distArr[u] + d;
         prev[v] = u;
@@ -152,7 +170,8 @@ export function findWalkablePath(
   }
 
   if (prev[goalIdx] === -1) {
-    return [goal];
+    // Never walk through solid walls when no doorway route exists
+    return [];
   }
 
   const path: PointXZ[] = [];
@@ -161,7 +180,7 @@ export function findWalkablePath(
     path.unshift(nodes[cur]);
     cur = prev[cur];
   }
-  return path.length > 0 ? path : [goal];
+  return path;
 }
 
 function isDominantWall(w: Wall, other: Wall): boolean {
@@ -429,6 +448,51 @@ export function solveFloorZeroOverlap(floor: Floor): {
   const resolvedDoors: Door[] = [];
   const resolvedWindows: WindowItem[] = [];
 
+  // Convert any window separating two habitable room polygons into a connecting door
+  const extraDoorsFromWindows: Door[] = [];
+  const keptWindows: WindowItem[] = [];
+  for (const win of floor.windows) {
+    let host = walls.find((w) => w.id === win.wall_id);
+    if (!host && walls.length > 0) {
+      let bestD = 0.55;
+      for (const w of walls) {
+        const hit = pointToSegmentDist(win.position.x, win.position.z, w.start.x, w.start.z, w.end.x, w.end.z);
+        if (hit.dist < bestD) {
+          bestD = hit.dist;
+          host = w;
+        }
+      }
+    }
+    let converted = false;
+    if (host && floor.rooms.length > 1) {
+      const len = wallLength(host) || 1;
+      const nx = -(host.end.z - host.start.z) / len;
+      const nz = (host.end.x - host.start.x) / len;
+      const off = Math.max(host.thickness / 2 + 0.35, 0.45);
+      const pPos = { x: win.position.x + nx * off, z: win.position.z + nz * off };
+      const pNeg = { x: win.position.x - nx * off, z: win.position.z - nz * off };
+      const inPos = floor.rooms.some((r) => isPointInPolygon(pPos.x, pPos.z, r.polygon));
+      const inNeg = floor.rooms.some((r) => isPointInPolygon(pNeg.x, pNeg.z, r.polygon));
+      if (inPos && inNeg) {
+        host.wall_type = 'interior';
+        extraDoorsFromWindows.push({
+          id: `door_conv_${win.id}`,
+          floor_id: win.floor_id,
+          wall_id: host.id,
+          position: win.position,
+          width: Math.max(0.85, Math.min(1.3, win.width)),
+          height: 2.1,
+          swing_direction: 'left',
+          door_type: 'single',
+        });
+        adjustedOpenings++;
+        converted = true;
+      }
+    }
+    if (!converted) keptWindows.push(win);
+  }
+  const workingDoors = [...floor.doors, ...extraDoorsFromWindows];
+
   for (const w of walls) {
     const len = wallLength(w);
     if (len < 0.45) continue;
@@ -442,14 +506,14 @@ export function solveFloorZeroOverlap(floor: Floor): {
     type Entry = { kind: 'door'; item: Door; s: number } | { kind: 'window'; item: WindowItem; s: number };
     const entries: Entry[] = [];
 
-    for (const d of floor.doors) {
+    for (const d of workingDoors) {
       const hit = pointToSegmentDist(d.position.x, d.position.z, w.start.x, w.start.z, w.end.x, w.end.z);
       if (d.wall_id === w.id || (!d.wall_id && hit.dist < 0.35)) {
         const s = (d.position.x - w.start.x) * ux + (d.position.z - w.start.z) * uz;
         entries.push({ kind: 'door', item: { ...d, wall_id: w.id }, s });
       }
     }
-    for (const win of floor.windows) {
+    for (const win of keptWindows) {
       const hit = pointToSegmentDist(win.position.x, win.position.z, w.start.x, w.start.z, w.end.x, w.end.z);
       if (win.wall_id === w.id || (!win.wall_id && hit.dist < 0.35)) {
         const s = (win.position.x - w.start.x) * ux + (win.position.z - w.start.z) * uz;

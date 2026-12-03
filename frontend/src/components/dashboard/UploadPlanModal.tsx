@@ -15,6 +15,7 @@ export const UploadPlanModal: React.FC<{ isOpen: boolean; onClose: () => void }>
   const [projectName, setProjectName] = useState<string>('My 2D Floor Plan House');
   const [loading, setLoading] = useState<boolean>(false);
   const [status, setStatus] = useState<string>('');
+  const [isDragActive, setIsDragActive] = useState<boolean>(false);
 
   const onFilePick = (f: File) => {
     setFile(f);
@@ -69,13 +70,43 @@ export const UploadPlanModal: React.FC<{ isOpen: boolean; onClose: () => void }>
             />
           </div>
 
-          <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#1F2942] bg-[#0A0D14] p-6 cursor-pointer hover:border-[#00F0FF] transition-all">
+          <label
+            onDragEnter={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsDragActive(true);
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (!isDragActive) setIsDragActive(true);
+            }}
+            onDragLeave={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsDragActive(false);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsDragActive(false);
+              const dropped = e.dataTransfer?.files?.[0];
+              if (dropped) onFilePick(dropped);
+            }}
+            className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-6 cursor-pointer transition-all ${
+              isDragActive
+                ? 'border-[#00F0FF] bg-[#00F0FF]/12 scale-[1.01]'
+                : 'border-[#1F2942] bg-[#0A0D14] hover:border-[#00F0FF]'
+            }`}
+          >
             {preview ? (
               <img src={preview} alt="Floor plan preview" className="max-h-44 rounded-lg object-contain" />
             ) : (
               <>
                 <FileImage className="h-8 w-8 text-[#00F0FF] mb-2" />
-                <span className="text-sm font-semibold text-[#F1F5F9]">Choose 2D Floor Plan (PNG, JPG, WEBP)</span>
+                <span className="text-sm font-semibold text-[#F1F5F9]">
+                  {isDragActive ? 'Drop floor plan image here' : 'Drag & drop or choose 2D Floor Plan (PNG, JPG, WEBP)'}
+                </span>
                 <span className="text-xs text-[#64748B] mt-1">Underlay trace remains visible in 2D editor for fine tuning</span>
               </>
             )}

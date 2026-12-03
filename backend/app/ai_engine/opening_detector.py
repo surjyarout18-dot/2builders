@@ -1,16 +1,19 @@
-"""Door and window opening classifier from wall gaps and swing-arc inspection."""
+"""Door and window opening classifier from wall gaps, swing arcs, and room adjacency."""
+import math
 import numpy as np
 from typing import List, Dict, Any, Tuple
+from shapely.geometry import Point, Polygon
 
 
 class OpeningDetector:
-    """Classifies bridged wall gaps into doors vs windows using raw_dark pixels."""
+    """Classifies bridged wall gaps into doors vs windows using raw_dark pixels and room topology."""
 
     def classify_gaps(
         self,
         raw_dark: np.ndarray,
         walls: List[Dict[str, Any]],
         gaps: List[Dict[str, Any]],
+        rooms: List[Dict[str, Any]] = None,
     ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         doors: List[Dict[str, Any]] = []
         windows: List[Dict[str, Any]] = []
@@ -19,6 +22,14 @@ class OpeningDetector:
 
         h, w = raw_dark.shape[:2]
         wall_map = {wall["id"]: wall for wall in walls}
+        room_polys: List[Polygon] = []
+        if rooms:
+            for r in rooms:
+                pts = r.get("polygon_px") or []
+                if len(pts) >= 3:
+                    poly = Polygon(pts)
+                    if poly.is_valid and poly.area > 100:
+                        room_polys.append(poly)
 
         for gap in gaps:
             host = wall_map.get(gap["wall_id"])
@@ -27,6 +38,20 @@ class OpeningDetector:
             cx, cy = gap["center"]
             gw = gap["width_px"]
             horiz = gap["horiz"]
+
+            # Check if both sides of this wall gap lie inside room polygons (shared interior wall!)
+            # If a gap connects two rooms (or lies inside rooms on both sides), it MUST be a door, never a window.
+            probe = max(18.0, host["thickness_px"] * 1.8 + 10.0)
+            if horiz:
+                p_pos = Point(cx, cy + probe)
+                p_neg = Point(cx, cy - probe)
+            else:
+                p_pos = Point(cx + probe, cy)
+                p_neg = Point(cx - probe, cy)
+
+            pos_in_room = any(rp.contains(p_pos) for rp in room_polys)
+            neg_in_room = any(rp.contains(p_neg) for rp in room_polys)
+            connects_rooms = pos_in_room and neg_in_room
 
             # Inspect perpendicular strip outside the wall thickness for door swing arc pixels
             reach = int(max(18, min(55, gw * 0.75)))
@@ -55,9 +80,11 @@ class OpeningDetector:
                     side_pos = int(np.count_nonzero(raw_dark[y0:y1, x_pos0:x_pos1]))
 
             max_side = max(side_pos, side_neg)
-            is_interior = host["wall_type"] == "interior"
-            # Interior gaps or gaps with a swing arc protruding into one side are doors
+            is_interior = host["wall_type"] == "interior" or connects_rooms
+
             if is_interior or max_side >= 35:
+                if connects_rooms:
+                    host["wall_type"] = "interior"
                 doors.append({
                     "id": f"door_{len(doors) + 1:03d}",
                     "wall_id": host["id"],
