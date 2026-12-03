@@ -42,21 +42,28 @@ export function getFloorTexture(materialId: string): THREE.CanvasTexture {
 
     case 'tile_marble':
       return makeTexture('marble', 256, (ctx, s) => {
-        ctx.fillStyle = '#F1F5F9';
+        ctx.fillStyle = '#D6EEF8';
         ctx.fillRect(0, 0, s, s);
-        ctx.strokeStyle = 'rgba(148,163,184,0.38)';
+        const tile = 64;
+        for (let y = 0; y < s; y += tile) {
+          for (let x = 0; x < s; x += tile) {
+            ctx.fillStyle = (x + y) % 128 === 0 ? '#E3F4FC' : '#C5E6F5';
+            ctx.fillRect(x + 2, y + 2, tile - 4, tile - 4);
+          }
+        }
+        ctx.strokeStyle = 'rgba(255,255,255,0.65)';
         ctx.lineWidth = 2;
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i <= 4; i++) {
           ctx.beginPath();
-          ctx.moveTo(0, i * 64 + 12);
-          ctx.bezierCurveTo(80, i * 64 + 34, 170, i * 64 - 8, s, i * 64 + 28);
+          ctx.moveTo(0, i * tile);
+          ctx.lineTo(s, i * tile);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(i * tile, 0);
+          ctx.lineTo(i * tile, s);
           ctx.stroke();
         }
-        ctx.strokeStyle = '#CBD5E1';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(0, 0, s / 2, s / 2);
-        ctx.strokeRect(s / 2, s / 2, s / 2, s / 2);
-      }, 2);
+      }, 3);
 
     case 'tile_slate':
       return makeTexture('slate', 256, (ctx, s) => {

@@ -146,8 +146,10 @@ export const ParametricWallMesh: React.FC<ParametricWallMeshProps> = ({
       ? '#C26B56'
       : wall.material_ext === 'timber_cladding'
       ? '#B7885C'
-      : '#F1F5F9'
-    : wall.color || '#E2E8F0';
+      : '#F3EFE8'
+    : wall.color && wall.color !== '#F8FAFC'
+    ? wall.color
+    : '#ECE7DF';
 
   return (
     <group

@@ -20,6 +20,13 @@ export const ParametricFurnitureMesh: React.FC<{ item: FurnitureItem }> = ({ ite
       case 'armchair':
         return (
           <group>
+            {/* Soft Woven Area Rug */}
+            {item.preset === 'sofa_3seat' && (
+              <mesh position={[0, 0.016, item.depth * 0.45]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+                <planeGeometry args={[item.width + 0.55, item.depth + 0.85]} />
+                <meshStandardMaterial color="#DCD5C9" roughness={0.95} />
+              </mesh>
+            )}
             <mesh position={[0, 0.2, 0]} castShadow receiveShadow>
               <boxGeometry args={[item.width, 0.34, item.depth]} />
               <meshStandardMaterial color={baseColor} roughness={0.78} />
@@ -36,12 +43,26 @@ export const ParametricFurnitureMesh: React.FC<{ item: FurnitureItem }> = ({ ite
               <boxGeometry args={[0.16, 0.32, item.depth]} />
               <meshStandardMaterial color={baseColor} roughness={0.78} />
             </mesh>
+            {/* Accent Cushions */}
+            <mesh position={[-item.width * 0.28, 0.44, -item.depth * 0.14]} rotation={[0.15, 0, 0.1]}>
+              <boxGeometry args={[0.32, 0.24, 0.12]} />
+              <meshStandardMaterial color="#B45309" roughness={0.85} />
+            </mesh>
+            <mesh position={[item.width * 0.28, 0.44, -item.depth * 0.14]} rotation={[0.15, 0, -0.1]}>
+              <boxGeometry args={[0.32, 0.24, 0.12]} />
+              <meshStandardMaterial color="#0F766E" roughness={0.85} />
+            </mesh>
           </group>
         );
 
       case 'queen_bed':
         return (
           <group>
+            {/* Plush Under-Bed Rug */}
+            <mesh position={[0, 0.016, 0.12]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+              <planeGeometry args={[item.width + 0.85, item.depth + 0.35]} />
+              <meshStandardMaterial color="#D8D0C5" roughness={0.95} />
+            </mesh>
             <mesh position={[0, 0.24, 0]} castShadow receiveShadow>
               <boxGeometry args={[item.width, 0.42, item.depth]} />
               <meshStandardMaterial color={isSelected ? '#00F0FF' : '#F8FAFC'} roughness={0.85} />
@@ -62,6 +83,19 @@ export const ParametricFurnitureMesh: React.FC<{ item: FurnitureItem }> = ({ ite
               <boxGeometry args={[item.width * 0.36, 0.12, 0.36]} />
               <meshStandardMaterial color="#FFFFFF" roughness={0.9} />
             </mesh>
+            {/* Twin Bedside Nightstands + Warm Table Lamps */}
+            {[-item.width / 2 - 0.24, item.width / 2 + 0.24].map((nx, idx) => (
+              <group key={idx} position={[nx, 0, -item.depth / 2 + 0.22]}>
+                <mesh position={[0, 0.24, 0]} castShadow receiveShadow>
+                  <boxGeometry args={[0.36, 0.46, 0.36]} />
+                  <meshStandardMaterial color="#6D4C3D" roughness={0.65} />
+                </mesh>
+                <mesh position={[0, 0.55, 0]}>
+                  <cylinderGeometry args={[0.09, 0.12, 0.16, 16]} />
+                  <meshStandardMaterial color="#FFFBEB" emissive="#FCD34D" emissiveIntensity={1.15} roughness={0.3} />
+                </mesh>
+              </group>
+            ))}
           </group>
         );
 

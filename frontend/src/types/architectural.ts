@@ -185,8 +185,13 @@ export type HousePresetId = '3bhk' | '4bhk' | '5bhk' | 'villa_courtyard' | 'vill
 
 export interface HousePresetSpec {
   id: HousePresetId;
+  design_id?: string;
   title: string;
   subtitle: string;
+  style?: string;
+  estimate?: string;
+  featured?: boolean;
+  highlights?: string[];
   bedrooms: number;
   bathrooms: number;
   floors: number;

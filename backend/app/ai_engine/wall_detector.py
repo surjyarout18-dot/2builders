@@ -140,7 +140,27 @@ class WallDetector:
         merged: List[Tuple[bool, float, float, float, float]] = []
         gaps: List[Tuple[bool, float, float, float, float]] = []
 
-        for g in groups:
+        # Drop tightly packed staircase tread clusters (4+ parallel thin groups within <= 16px pitch)
+        filtered_groups: List[List[Tuple[float, float, float, float]]] = []
+        idx = 0
+        while idx < len(groups):
+            run_end = idx
+            while run_end + 1 < len(groups):
+                p_cur = groups[run_end][0][1]
+                p_nxt = groups[run_end + 1][0][1]
+                t_cur = max(s[3] for s in groups[run_end])
+                t_nxt = max(s[3] for s in groups[run_end + 1])
+                if (p_nxt - p_cur) <= 16.0 and t_cur <= 4.5 and t_nxt <= 4.5:
+                    run_end += 1
+                else:
+                    break
+            if run_end - idx + 1 >= 4:
+                idx = run_end + 1
+                continue
+            filtered_groups.append(groups[idx])
+            idx += 1
+
+        for g in filtered_groups:
             g.sort(key=lambda s: s[0])
             pos = sum(s[1] for s in g) / len(g)
             cur_s, _, cur_e, cur_t = g[0]

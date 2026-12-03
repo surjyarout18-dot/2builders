@@ -6,6 +6,7 @@ import { BuildingScene } from './components/viewer3d/BuildingScene';
 import { PropertiesPanel } from './components/inspector/PropertiesPanel';
 import { FloorLevelBar } from './components/floors/FloorLevelBar';
 import { LandingPage } from './components/landing/LandingPage';
+import { DesignsPage } from './components/designs/DesignsPage';
 import { UploadPlanModal } from './components/dashboard/UploadPlanModal';
 import { HousePlansModal } from './components/generator/HousePlansModal';
 import { FurnitureCatalog } from './components/furniture/FurnitureCatalog';
@@ -24,7 +25,14 @@ export default function App() {
     pendingFurniture,
     setPendingFurniture,
     rotatePendingFurniture,
+    syncFromBrowserUrl,
   } = useFloorPlanStore();
+
+  useEffect(() => {
+    const onPopState = () => syncFromBrowserUrl();
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [syncFromBrowserUrl]);
 
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isHousePlansOpen, setIsHousePlansOpen] = useState(false);
@@ -111,6 +119,17 @@ export default function App() {
             className="h-full w-full overflow-y-auto"
           >
             <LandingPage onOpenHousePlans={() => setIsHousePlansOpen(true)} />
+          </motion.div>
+        ) : currentPage === 'designs' ? (
+          <motion.div
+            key="designs-view"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.25 }}
+            className="h-full w-full overflow-y-auto"
+          >
+            <DesignsPage onOpenUpload={() => setIsUploadOpen(true)} />
           </motion.div>
         ) : (
           <motion.div

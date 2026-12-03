@@ -14,10 +14,10 @@ from backend.app.geometry_engine.overlap_solver import clean_and_solve_model
 
 
 def _auto_stage_room_furniture(rooms: List[RoomSchema]) -> List[FurnitureSchema]:
-    """Places starter furniture in discovered rooms based on room type & polygon size."""
+    """Stages realistic multi-piece designer furniture ensembles inside discovered rooms."""
     staged: List[FurnitureSchema] = []
     for r in rooms:
-        if len(r.polygon) < 3 or r.area_sqm < 4.5:
+        if len(r.polygon) < 3 or r.area_sqm < 2.2:
             continue
         poly = Polygon([(p.x, p.z) for p in r.polygon])
         if not poly.is_valid or poly.is_empty:
@@ -26,54 +26,59 @@ def _auto_stage_room_furniture(rooms: List[RoomSchema]) -> List[FurnitureSchema]
         minx, minz, maxx, maxz = poly.bounds
         span_x = maxx - minx
         span_z = maxz - minz
-        if min(span_x, span_z) < 2.2:
-            continue
+        cx, cz = round(rep.x, 2), round(rep.y, 2)
 
-        if r.room_type == "living":
-            staged.append(
-                FurnitureSchema(
-                    id=f"furn_{r.id}",
-                    room_id=r.id,
-                    name="Living Sofa",
-                    category="living",
-                    preset="sofa_3seat",
-                    position=PointXZ(x=round(rep.x, 2), z=round(rep.y, 2)),
-                    width=2.0,
-                    depth=0.9,
-                    height=0.82,
-                    color="#3B82F6",
+        def _try_add(
+            suffix: str,
+            name: str,
+            cat: str,
+            preset: str,
+            px: float,
+            pz: float,
+            w: float,
+            d: float,
+            h: float,
+            color: str,
+            rot: float = 0.0,
+        ):
+            from shapely.geometry import Point as ShpPt
+            if poly.buffer(-0.25).contains(ShpPt(px, pz)):
+                staged.append(
+                    FurnitureSchema(
+                        id=f"furn_{r.id}_{suffix}",
+                        room_id=r.id,
+                        name=name,
+                        category=cat,
+                        preset=preset,
+                        position=PointXZ(x=round(px, 2), z=round(pz, 2)),
+                        width=w,
+                        depth=d,
+                        height=h,
+                        rotation_y=rot,
+                        color=color,
+                    )
                 )
-            )
-        elif r.room_type == "bedroom":
-            staged.append(
-                FurnitureSchema(
-                    id=f"furn_{r.id}",
-                    room_id=r.id,
-                    name="Queen Bed",
-                    category="bedroom",
-                    preset="queen_bed",
-                    position=PointXZ(x=round(rep.x, 2), z=round(rep.y, 2)),
-                    width=1.6,
-                    depth=2.0,
-                    height=0.92,
-                    color="#CBD5E1",
-                )
-            )
-        elif r.room_type == "kitchen":
-            staged.append(
-                FurnitureSchema(
-                    id=f"furn_{r.id}",
-                    room_id=r.id,
-                    name="Dining Table",
-                    category="dining",
-                    preset="dining_table",
-                    position=PointXZ(x=round(rep.x, 2), z=round(rep.y, 2)),
-                    width=1.5,
-                    depth=0.9,
-                    height=0.76,
-                    color="#92400E",
-                )
-            )
+
+        if r.room_type == "living" and min(span_x, span_z) >= 2.3:
+            _try_add("sofa", "3-Seat Sofa", "living", "sofa_3seat", cx, cz - 0.55, 2.0, 0.88, 0.82, "#D6CFC2")
+            _try_add("coffee", "Coffee Table", "living", "coffee_table", cx, cz + 0.45, 1.1, 0.6, 0.42, "#8D6E63")
+            if span_x >= 4.2:
+                _try_add("chair", "Accent Chair", "living", "armchair", cx + 1.5, cz + 0.2, 0.88, 0.82, 0.78, "#94A3B8", 1.57)
+                _try_add("plant", "Indoor Plant", "decor", "plant_pot", minx + 0.65, minz + 0.65, 0.52, 0.52, 1.1, "#15803D")
+        elif r.room_type == "bedroom" and min(span_x, span_z) >= 2.2:
+            _try_add("bed", "Queen Bed", "bedroom", "queen_bed", cx, cz, 1.6, 2.0, 0.92, "#E2D5C3")
+            if span_x >= 3.4 or span_z >= 3.6:
+                _try_add("wardrobe", "Wardrobe Closet", "bedroom", "wardrobe", minx + 0.65, maxz - 0.55, 1.45, 0.58, 2.0, "#8B5E3C")
+        elif r.room_type == "kitchen" and min(span_x, span_z) >= 2.0:
+            _try_add("counter", "Kitchen Counter", "kitchen", "kitchen_counter", cx, minz + 0.55, min(2.0, span_x * 0.65), 0.62, 0.9, "#E2E8F0")
+            if span_z >= 3.0:
+                _try_add("dining", "Dining Table", "dining", "dining_table", cx, cz + 0.45, 1.45, 0.88, 0.76, "#8B5E3C")
+        elif r.room_type == "bathroom":
+            _try_add("vanity", "Bath Vanity", "bathroom", "toilet_vanity", cx, minz + 0.5, min(1.0, span_x * 0.55), 0.52, 0.85, "#F1F5F9")
+            if max(span_x, span_z) >= 2.3 and min(span_x, span_z) >= 1.5:
+                _try_add("tub", "Bathtub", "bathroom", "bathtub", cx, maxz - 0.6, min(1.55, span_x * 0.65), 0.72, 0.56, "#E0F2FE")
+        elif min(span_x, span_z) >= 1.9:
+            _try_add("desk", "Study Desk", "office", "office_desk", cx, cz, 1.35, 0.7, 0.76, "#94A3B8")
     return staged
 
 

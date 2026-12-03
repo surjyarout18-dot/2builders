@@ -5,12 +5,15 @@ import {
   Box,
   Boxes,
   Building2,
+  Check,
+  Copy,
   Download,
   FileSpreadsheet,
   Home,
   Menu,
   Split,
   Square,
+  Star,
   UploadCloud,
   User,
   X,
@@ -33,9 +36,17 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenSchedule,
   onOpenExport,
 }) => {
-  const { viewMode, setViewMode, model, unitSystem, toggleUnitSystem, setCurrentPage } =
+  const { viewMode, setViewMode, model, unitSystem, toggleUnitSystem, navigateToPath } =
     useFloorPlanStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [copiedSession, setCopiedSession] = useState(false);
+
+  const handleCopySessionUrl = () => {
+    const shareUrl = `${window.location.origin}/studio/${encodeURIComponent(model.project_id)}`;
+    navigator.clipboard?.writeText(shareUrl).catch(() => {});
+    setCopiedSession(true);
+    setTimeout(() => setCopiedSession(false), 1800);
+  };
 
   const modes: { id: ViewMode; label: string; shortLabel: string; icon: React.ReactNode }[] = [
     { id: '2d', label: '2D Plan', shortLabel: '2D', icon: <Square className="h-3.5 w-3.5" /> },
@@ -48,7 +59,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     <header className="relative flex h-13 sm:h-14 w-full shrink-0 items-center justify-between border-b border-[#1F2942] bg-[#0A0D14] px-2.5 sm:px-4 select-none z-30">
       <div className="flex items-center gap-2">
         <button
-          onClick={() => setCurrentPage('landing')}
+          onClick={() => navigateToPath('/')}
           className="flex items-center gap-2 text-left hover:opacity-90"
         >
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#00F0FF]/15 text-[#00F0FF] ring-1 ring-[#00F0FF]/35">
@@ -65,12 +76,30 @@ export const Navbar: React.FC<NavbarProps> = ({
         </button>
 
         <button
-          onClick={() => setCurrentPage('landing')}
-          title="Back to Home"
-          className="hidden lg:flex items-center gap-1 rounded-lg border border-[#1F2942] bg-[#111726] px-2.5 py-1 text-[11px] font-semibold text-[#94A3B8] hover:border-[#00F0FF] hover:text-[#00F0FF]"
+          onClick={() => navigateToPath('/')}
+          title="Back to Home (/)"
+          className="hidden lg:flex items-center gap-1 rounded-lg border border-[#1F2942] bg-[#111726] px-2 py-1 text-[11px] font-semibold text-[#94A3B8] hover:border-[#00F0FF] hover:text-[#00F0FF]"
         >
           <Home className="h-3 w-3" />
           <span>Home</span>
+        </button>
+
+        <button
+          onClick={() => navigateToPath('/designs')}
+          title="Browse Designs & Featured (/designs)"
+          className="hidden lg:flex items-center gap-1 rounded-lg border border-[#1F2942] bg-[#111726] px-2 py-1 text-[11px] font-semibold text-[#CBD5E1] hover:border-[#00F0FF] hover:text-[#00F0FF]"
+        >
+          <Star className="h-3 w-3 text-[#FBBF24]" />
+          <span>Designs</span>
+        </button>
+
+        <button
+          onClick={handleCopySessionUrl}
+          title={`Design Session ID: ${model.project_id} — Click to copy /studio/${model.project_id}`}
+          className="hidden xl:flex items-center gap-1 rounded-lg border border-[#00F0FF]/30 bg-[#00F0FF]/10 px-2 py-1 font-mono text-[10px] font-semibold text-[#00F0FF] hover:bg-[#00F0FF]/20"
+        >
+          {copiedSession ? <Check className="h-3 w-3 text-[#10B981]" /> : <Copy className="h-3 w-3" />}
+          <span className="max-w-[110px] truncate">#{model.project_id}</span>
         </button>
 
         <button
@@ -204,7 +233,13 @@ export const Navbar: React.FC<NavbarProps> = ({
               <Download className="h-4 w-4" /> Export (GLB / OBJ / PDF)
             </button>
             <button
-              onClick={() => { setMobileMenuOpen(false); setCurrentPage('landing'); }}
+              onClick={() => { setMobileMenuOpen(false); navigateToPath('/designs'); }}
+              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-[#FBBF24] hover:bg-[#161F33]"
+            >
+              <Star className="h-4 w-4" /> Designs &amp; Featured
+            </button>
+            <button
+              onClick={() => { setMobileMenuOpen(false); navigateToPath('/'); }}
               className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs text-[#94A3B8] hover:bg-[#161F33]"
             >
               <Home className="h-4 w-4" /> Back to Home

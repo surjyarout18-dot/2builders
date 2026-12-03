@@ -38,11 +38,33 @@ class ImagePreprocessor:
         blur = cv2.GaussianBlur(gray, (3, 3), 0)
         _, raw_dark = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
 
+        # Strip thin outer sheet/border frame lines that hug the page perimeter (>82% W & H)
+        num_cc, cc_labels, cc_stats, _ = cv2.connectedComponentsWithStats(raw_dark)
+        h_img, w_img = raw_dark.shape[:2]
+        for lbl in range(1, num_cc):
+            cx, cy, cw, ch, carea = cc_stats[lbl]
+            bbox_area = max(1, cw * ch)
+            if cw > w_img * 0.82 and ch > h_img * 0.82 and (carea / bbox_area) < 0.04:
+                raw_dark[cc_labels == lbl] = 0
+
         # Check if floor plan uses solid thick walls (>= 4px)
         k_thick = cv2.getStructuringElement(cv2.MORPH_RECT, (4, 4))
         thick_mask = cv2.morphologyEx(raw_dark, cv2.MORPH_OPEN, k_thick)
         dark_px = max(1, int(np.count_nonzero(raw_dark)))
         thick_ratio = float(np.count_nonzero(thick_mask)) / dark_px
+
+        # Preserve continuous 2px+ long straight interior partition walls even when outer walls are thick
+        if thick_ratio >= 0.25:
+            line_min = max(26, min(h_img, w_img) // 32)
+            long_h = cv2.morphologyEx(
+                raw_dark, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (line_min, 1))
+            )
+            long_v = cv2.morphologyEx(
+                raw_dark, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, line_min))
+            )
+            wall_candidate = cv2.bitwise_or(thick_mask, cv2.bitwise_or(long_h, long_v))
+        else:
+            wall_candidate = raw_dark
 
         # Store raw_dark inside metadata for opening detector arc/mullion checks
         metadata: Dict[str, Any] = {
@@ -54,5 +76,4 @@ class ImagePreprocessor:
             "has_solid_walls": thick_ratio >= 0.25,
             "raw_dark": raw_dark,
         }
-        wall_candidate = thick_mask if thick_ratio >= 0.25 else raw_dark
         return color_img, wall_candidate, metadata

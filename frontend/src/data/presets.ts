@@ -3,8 +3,13 @@ import { ArchitecturalModel, HousePresetId, HousePresetSpec, Floor } from '../ty
 export const HOUSE_PRESETS: HousePresetSpec[] = [
   {
     id: '3bhk',
+    design_id: 'preset_3bhk',
     title: '3BHK Modern Home',
     subtitle: '3 Bedrooms · 2 Baths · Living & Kitchen',
+    style: 'Contemporary Minimal',
+    estimate: '$340k Est. Build',
+    featured: false,
+    highlights: ['Open Living-Kitchen', 'Walkable Doors', 'Flat Roof Deck'],
     bedrooms: 3,
     bathrooms: 2,
     floors: 1,
@@ -13,8 +18,13 @@ export const HOUSE_PRESETS: HousePresetSpec[] = [
   },
   {
     id: '4bhk',
+    design_id: 'preset_4bhk',
     title: '4BHK Family Residence',
     subtitle: '4 Bedrooms · 3 Baths · Dining & Study',
+    style: 'Modern Craftsman',
+    estimate: '$485k Est. Build',
+    featured: true,
+    highlights: ['Split Bedroom Wing', 'Natural Daylighting', 'En-Suite Bath'],
     bedrooms: 4,
     bathrooms: 3,
     floors: 1,
@@ -23,8 +33,13 @@ export const HOUSE_PRESETS: HousePresetSpec[] = [
   },
   {
     id: '5bhk',
+    design_id: 'preset_5bhk',
     title: '5BHK Grand 2-Story',
     subtitle: '5 Bedrooms · 4 Baths · Upper Lounge',
+    style: 'Architectural Duplex',
+    estimate: '$690k Est. Build',
+    featured: true,
+    highlights: ['2-Story Atrium Stair', 'Upper Family Lounge', '5 Full Suites'],
     bedrooms: 5,
     bathrooms: 4,
     floors: 2,
@@ -33,8 +48,13 @@ export const HOUSE_PRESETS: HousePresetSpec[] = [
   },
   {
     id: 'villa_courtyard',
+    design_id: 'preset_villa_courtyard',
     title: 'Courtyard Luxury Villa',
     subtitle: '3 Suites · Great Room · Kitchen Island',
+    style: 'Resort Courtyard Villa',
+    estimate: '$740k Est. Build',
+    featured: true,
+    highlights: ['Columnated Veranda', 'Herringbone Floors', 'Island Kitchen'],
     bedrooms: 3,
     bathrooms: 3,
     floors: 1,
@@ -43,8 +63,13 @@ export const HOUSE_PRESETS: HousePresetSpec[] = [
   },
   {
     id: 'villa_estate',
+    design_id: 'preset_villa_estate',
     title: '2-Story Estate Villa',
     subtitle: '4 Suites · Double Lounge · Terrace',
+    style: 'Signature Estate',
+    estimate: '$960k Est. Build',
+    featured: true,
+    highlights: ['Penthouse Primary Suite', 'Veranda Columns', 'Sky Terrace Ready'],
     bedrooms: 4,
     bathrooms: 4,
     floors: 2,
@@ -130,11 +155,15 @@ export function createSampleHouse(kind: HousePresetId = '3bhk'): ArchitecturalMo
   ];
 
   const furniture: Floor['furniture'] = [
-    { id: 'f_sofa', floor_id: 'floor_0', name: 'Sectional Sofa', category: 'living', preset: 'sofa_3seat', position: { x: Number((splitX * 0.65).toFixed(2)), z: Number((bathZ * 0.48).toFixed(2)) }, rotation_y: Math.PI / 2, width: 2.1, depth: 0.9, height: 0.82, color: '#3B82F6' },
-    { id: 'f_vanity', floor_id: 'floor_0', name: 'Bath Vanity', category: 'bathroom', preset: 'toilet_vanity', position: { x: Number((bathX * 0.45).toFixed(2)), z: Number(((bathZ + d) * 0.55).toFixed(2)) }, rotation_y: 0, width: 1.0, depth: 0.55, height: 0.85, color: '#F1F5F9' },
-    { id: 'f_bed1', floor_id: 'floor_0', name: 'Master Bed', category: 'bedroom', preset: 'queen_bed', position: { x: Number(((splitX + w) * 0.54).toFixed(2)), z: Number((z1 * 0.5).toFixed(2)) }, rotation_y: Math.PI / 2, width: 1.65, depth: 1.95, height: 0.92, color: '#CBD5E1' },
-    { id: 'f_bed2', floor_id: 'floor_0', name: 'Queen Bed 2', category: 'bedroom', preset: 'queen_bed', position: { x: Number(((splitX + w) * 0.54).toFixed(2)), z: Number(((z1 + z2) / 2).toFixed(2)) }, rotation_y: Math.PI / 2, width: 1.5, depth: 1.9, height: 0.9, color: '#94A3B8' },
-    { id: 'f_bed3', floor_id: 'floor_0', name: 'Queen Bed 3', category: 'bedroom', preset: 'queen_bed', position: { x: Number(((splitX + w) * 0.54).toFixed(2)), z: Number(((z2 + d) / 2).toFixed(2)) }, rotation_y: Math.PI / 2, width: 1.5, depth: 1.9, height: 0.9, color: '#CBD5E1' },
+    { id: 'f_sofa', floor_id: 'floor_0', name: 'Sectional Sofa', category: 'living', preset: 'sofa_3seat', position: { x: Number((splitX * 0.68).toFixed(2)), z: Number((bathZ * 0.45).toFixed(2)) }, rotation_y: Math.PI / 2, width: 2.1, depth: 0.9, height: 0.82, color: '#D6CFC2' },
+    { id: 'f_coffee', floor_id: 'floor_0', name: 'Coffee Table', category: 'living', preset: 'coffee_table', position: { x: Number((splitX * 0.38).toFixed(2)), z: Number((bathZ * 0.45).toFixed(2)) }, rotation_y: 0, width: 1.15, depth: 0.65, height: 0.42, color: '#8B5E3C' },
+    { id: 'f_dining', floor_id: 'floor_0', name: 'Dining Table', category: 'dining', preset: 'dining_table', position: { x: Number(((bathX + splitX) * 0.52).toFixed(2)), z: Number(((bathZ + d) * 0.46).toFixed(2)) }, rotation_y: 0, width: 1.5, depth: 0.88, height: 0.76, color: '#785134' },
+    { id: 'f_plant', floor_id: 'floor_0', name: 'Indoor Plant', category: 'decor', preset: 'plant_pot', position: { x: 0.75, z: Number((bathZ - 0.7).toFixed(2)) }, rotation_y: 0, width: 0.52, depth: 0.52, height: 1.15, color: '#15803D' },
+    { id: 'f_vanity', floor_id: 'floor_0', name: 'Bath Vanity', category: 'bathroom', preset: 'toilet_vanity', position: { x: Number((bathX * 0.48).toFixed(2)), z: Number((d - 0.55).toFixed(2)) }, rotation_y: 0, width: 1.0, depth: 0.52, height: 0.85, color: '#F1F5F9' },
+    { id: 'f_bed1', floor_id: 'floor_0', name: 'Master Bed', category: 'bedroom', preset: 'queen_bed', position: { x: Number(((splitX + w) * 0.54).toFixed(2)), z: Number((z1 * 0.5).toFixed(2)) }, rotation_y: Math.PI / 2, width: 1.65, depth: 1.95, height: 0.92, color: '#E2D5C3' },
+    { id: 'f_ward1', floor_id: 'floor_0', name: 'Master Wardrobe', category: 'bedroom', preset: 'wardrobe', position: { x: Number((w - 0.6).toFixed(2)), z: Number((z1 - 0.55).toFixed(2)) }, rotation_y: 0, width: 1.3, depth: 0.56, height: 2.0, color: '#785134' },
+    { id: 'f_bed2', floor_id: 'floor_0', name: 'Queen Bed 2', category: 'bedroom', preset: 'queen_bed', position: { x: Number(((splitX + w) * 0.54).toFixed(2)), z: Number(((z1 + z2) / 2).toFixed(2)) }, rotation_y: Math.PI / 2, width: 1.5, depth: 1.9, height: 0.9, color: '#CBD5E1' },
+    { id: 'f_bed3', floor_id: 'floor_0', name: 'Queen Bed 3', category: 'bedroom', preset: 'queen_bed', position: { x: Number(((splitX + w) * 0.54).toFixed(2)), z: Number(((z2 + d) / 2).toFixed(2)) }, rotation_y: Math.PI / 2, width: 1.5, depth: 1.9, height: 0.9, color: '#E2D5C3' },
   ];
 
   if (isFourBhkSingle) {

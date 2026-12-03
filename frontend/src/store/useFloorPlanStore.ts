@@ -16,7 +16,8 @@ import {
   Wall,
   WindowItem,
 } from '../types/architectural';
-import { createSampleHouse } from '../data/presets';
+import { HOUSE_PRESETS, createSampleHouse } from '../data/presets';
+import { AppPage, DesignFilter, parseRoute } from '../utils/router';
 import {
   findWalkablePath,
   isPointInPolygon,
@@ -29,6 +30,7 @@ import {
 } from '../utils/geometrySolver';
 
 const STORAGE_KEY = '2builders_active_house_v3';
+const SESSIONS_KEY = '2builders_design_sessions_v1';
 
 export interface PendingFurnitureSpec {
   name: string;
@@ -39,6 +41,61 @@ export interface PendingFurnitureSpec {
   height: number;
   color: string;
   rotation_y: number;
+}
+
+function loadSessionsMap(): Record<string, ArchitecturalModel> {
+  try {
+    const raw = localStorage.getItem(SESSIONS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, ArchitecturalModel>;
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {
+    // Ignore storage parse issues
+  }
+  return {};
+}
+
+function persistSessionEntry(model: ArchitecturalModel): Record<string, ArchitecturalModel> {
+  const existing = loadSessionsMap();
+  const next = { ...existing, [model.project_id]: model };
+  try {
+    localStorage.setItem(SESSIONS_KEY, JSON.stringify(next));
+  } catch {
+    // Keep only recent 12 sessions if quota is tight
+    const trimmed: Record<string, ArchitecturalModel> = {};
+    for (const k of Object.keys(next).slice(-12)) trimmed[k] = next[k];
+    try {
+      localStorage.setItem(SESSIONS_KEY, JSON.stringify(trimmed));
+    } catch {
+      // Ignore quota
+    }
+    return trimmed;
+  }
+  return next;
+}
+
+function resolveDesignById(
+  designId: string,
+  sessions: Record<string, ArchitecturalModel>
+): ArchitecturalModel | null {
+  if (sessions[designId]) return sessions[designId];
+  const presetMatch = HOUSE_PRESETS.find(
+    (p) => p.id === designId || p.design_id === designId || `preset_${p.id}` === designId
+  );
+  if (presetMatch) return createSampleHouse(presetMatch.id);
+  return null;
+}
+
+function pushBrowserPath(path: string, replace = false) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (window.location.pathname === path) return;
+    if (replace) window.history.replaceState(null, '', path);
+    else window.history.pushState(null, '', path);
+  } catch {
+    // Ignore history API blocks
+  }
 }
 
 function loadSavedModel(): ArchitecturalModel {
@@ -56,12 +113,13 @@ function loadSavedModel(): ArchitecturalModel {
   return createSampleHouse('3bhk');
 }
 
-function persistModel(model: ArchitecturalModel) {
+function persistModel(model: ArchitecturalModel): Record<string, ArchitecturalModel> {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(model));
   } catch {
     // Ignore storage quota errors
   }
+  return persistSessionEntry(model);
 }
 
 function getDefaultSpawnPoint(model: ArchitecturalModel): PointXZ {
@@ -72,7 +130,10 @@ function getDefaultSpawnPoint(model: ArchitecturalModel): PointXZ {
 }
 
 interface FloorPlanState {
-  currentPage: 'landing' | 'studio';
+  currentPage: AppPage;
+  selectedDesignId: string | null;
+  designFilter: DesignFilter;
+  savedSessions: Record<string, ArchitecturalModel>;
   model: ArchitecturalModel;
   viewMode: ViewMode;
   activeTool: CADTool;
@@ -100,7 +161,11 @@ interface FloorPlanState {
   history: ArchitecturalModel[];
   historyIndex: number;
 
-  setCurrentPage: (page: 'landing' | 'studio') => void;
+  setCurrentPage: (page: AppPage, opts?: { replaceUrl?: boolean }) => void;
+  setDesignFilter: (filter: DesignFilter) => void;
+  navigateToPath: (path: string, replace?: boolean) => void;
+  openDesignSession: (designId: string, page?: AppPage) => void;
+  syncFromBrowserUrl: () => void;
   setViewMode: (mode: ViewMode) => void;
   setActiveTool: (tool: CADTool) => void;
   setActiveFloorIndex: (idx: number) => void;
@@ -160,7 +225,22 @@ interface FloorPlanState {
   redo: () => void;
 }
 
-const initialModel = loadSavedModel();
+const initialSessions = loadSessionsMap();
+const initialRoute =
+  typeof window !== 'undefined'
+    ? parseRoute(window.location.pathname)
+    : { page: 'landing' as AppPage, designId: null };
+const resolvedInitial =
+  (initialRoute.designId && resolveDesignById(initialRoute.designId, initialSessions)) || loadSavedModel();
+const initialModel = resolvedInitial;
+const mergedInitialSessions = persistSessionEntry(initialModel);
+if (typeof window !== 'undefined') {
+  if (initialRoute.page === 'studio' && !initialRoute.designId) {
+    pushBrowserPath(`/studio/${encodeURIComponent(initialModel.project_id)}`, true);
+  } else if (initialRoute.canonicalPath && window.location.pathname !== initialRoute.canonicalPath) {
+    pushBrowserPath(initialRoute.canonicalPath, true);
+  }
+}
 const initialSpawn = getDefaultSpawnPoint(initialModel);
 
 function commitFloorUpdate(
@@ -174,10 +254,11 @@ function commitFloorUpdate(
     return autoSolve ? solveFloorZeroOverlap(nextFloor).floor : nextFloor;
   });
   const nextModel: ArchitecturalModel = { ...state.model, floors };
-  persistModel(nextModel);
+  const nextSessions = persistModel(nextModel);
   const nextHist = state.history.slice(0, state.historyIndex + 1).concat(nextModel);
   return {
     model: nextModel,
+    savedSessions: nextSessions,
     history: nextHist.slice(-30),
     historyIndex: Math.min(nextHist.length - 1, 29),
     conflictMessage: null,
@@ -185,7 +266,10 @@ function commitFloorUpdate(
 }
 
 export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
-  currentPage: 'landing',
+  currentPage: initialRoute.page,
+  selectedDesignId: initialRoute.designId,
+  designFilter: initialRoute.filter || 'all',
+  savedSessions: mergedInitialSessions,
   model: initialModel,
   viewMode: 'split',
   activeTool: 'select',
@@ -213,7 +297,70 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
   history: [initialModel],
   historyIndex: 0,
 
-  setCurrentPage: (page) => set({ currentPage: page }),
+  setCurrentPage: (page, opts) => {
+    const id = get().model.project_id;
+    const path =
+      page === 'landing' ? '/' : page === 'designs' ? '/designs' : `/studio/${encodeURIComponent(id)}`;
+    pushBrowserPath(path, Boolean(opts?.replaceUrl));
+    set({
+      currentPage: page,
+      selectedDesignId: page === 'designs' ? get().selectedDesignId : null,
+    });
+  },
+  setDesignFilter: (filter) => set({ designFilter: filter }),
+  openDesignSession: (designId, page = 'studio') => {
+    const s = get();
+    const found =
+      designId === s.model.project_id ? s.model : resolveDesignById(designId, s.savedSessions);
+    if (found) {
+      if (found.project_id !== s.model.project_id) {
+        s.setModel(found);
+      }
+      const urlPath =
+        page === 'designs'
+          ? `/designs/${encodeURIComponent(found.project_id)}`
+          : `/studio/${encodeURIComponent(found.project_id)}`;
+      pushBrowserPath(urlPath);
+      set({ currentPage: page, selectedDesignId: found.project_id });
+    } else {
+      const urlPath = page === 'designs' ? '/designs' : `/studio/${encodeURIComponent(s.model.project_id)}`;
+      pushBrowserPath(urlPath);
+      set({ currentPage: page, selectedDesignId: designId });
+    }
+  },
+  navigateToPath: (path, replace = false) => {
+    const parsed = parseRoute(path);
+    const targetPath =
+      parsed.page === 'studio' && !parsed.designId
+        ? `/studio/${encodeURIComponent(get().model.project_id)}`
+        : parsed.canonicalPath || path;
+    pushBrowserPath(targetPath, replace);
+    get().syncFromBrowserUrl();
+  },
+  syncFromBrowserUrl: () => {
+    if (typeof window === 'undefined') return;
+    const parsed = parseRoute(window.location.pathname);
+    const s = get();
+    if (parsed.page === 'studio' && !parsed.designId) {
+      pushBrowserPath(`/studio/${encodeURIComponent(s.model.project_id)}`, true);
+    } else if (parsed.canonicalPath && window.location.pathname !== parsed.canonicalPath) {
+      pushBrowserPath(parsed.canonicalPath, true);
+    }
+    if (parsed.designId) {
+      const found =
+        parsed.designId === s.model.project_id
+          ? s.model
+          : resolveDesignById(parsed.designId, s.savedSessions);
+      if (found && found.project_id !== s.model.project_id) {
+        s.setModel(found);
+      }
+    }
+    set({
+      currentPage: parsed.page,
+      selectedDesignId: parsed.designId,
+      designFilter: parsed.filter || s.designFilter,
+    });
+  },
   setViewMode: (mode) => set({ viewMode: mode, isFirstPerson: mode === 'walkthrough' }),
   setActiveTool: (tool) => set({ activeTool: tool, conflictMessage: null, pendingFurniture: null }),
   setActiveFloorIndex: (idx) =>
@@ -386,9 +533,10 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
       floors: solvedFloors,
     };
     const spawn = getDefaultSpawnPoint(cleaned);
-    persistModel(cleaned);
+    const nextSessions = persistModel(cleaned);
     set({
       model: cleaned,
+      savedSessions: nextSessions,
       unitSystem: cleaned.unit_system,
       activeFloorIndex: 0,
       selectedEntity: { type: null, id: null },

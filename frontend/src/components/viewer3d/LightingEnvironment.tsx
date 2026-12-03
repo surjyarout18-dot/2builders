@@ -43,10 +43,10 @@ export const LightingEnvironment: React.FC = () => {
       fog: '#040711',
       sunPos: [24, 28, -24] as [number, number, number],
       sunColor: '#93C5FD',
-      sunIntensity: 0.42,
-      ambIntensity: 0.22,
-      hemiSky: '#1E3A8A',
-      hemiGround: '#090D18',
+      sunIntensity: 0.55,
+      ambIntensity: 0.38,
+      hemiSky: '#3B82F6',
+      hemiGround: '#1E293B',
     },
   }[lightingPreset];
 
@@ -127,16 +127,22 @@ export const LightingEnvironment: React.FC = () => {
                     useFloorPlanStore.getState().toggleRoomLight(room.id);
                   }}
                 >
-                  {/* Brushed Metal Mounting Trim Ring */}
-                  <mesh position={[0, 0, 0]} castShadow>
-                    <cylinderGeometry args={[0.26, 0.28, 0.032, 32]} />
-                    <meshStandardMaterial color="#334155" metalness={0.78} roughness={0.28} />
+                  {/* Champagne / Satin Ivory Recessed Mounting Trim Ring */}
+                  <mesh position={[0, 0, 0]}>
+                    <cylinderGeometry args={[0.25, 0.27, 0.028, 32]} />
+                    <meshStandardMaterial
+                      color={isOn ? '#FEF9C3' : '#CBD5E1'}
+                      emissive={isOn ? '#FDE68A' : '#000000'}
+                      emissiveIntensity={isOn ? 0.35 : 0}
+                      metalness={0.45}
+                      roughness={0.32}
+                    />
                   </mesh>
 
-                  {/* Flush Recessed Brass Inner Collar */}
-                  <mesh position={[0, -0.018, 0]}>
-                    <cylinderGeometry args={[0.23, 0.24, 0.016, 32]} />
-                    <meshStandardMaterial color="#B45309" metalness={0.85} roughness={0.25} />
+                  {/* Warm Brushed Brass Inner Collar */}
+                  <mesh position={[0, -0.016, 0]}>
+                    <cylinderGeometry args={[0.22, 0.23, 0.014, 32]} />
+                    <meshStandardMaterial color="#D97706" metalness={0.8} roughness={0.28} />
                   </mesh>
 
                   {/* Frosted Acrylic Warm Diffuser Panel */}
