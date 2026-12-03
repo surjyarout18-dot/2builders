@@ -1,7 +1,8 @@
 """
 Vector Wall Extraction Engine for 2D Floor Plans.
-Extracts clean rectilinear & diagonal wall centerlines, bridges door/window gaps
-into continuous architectural walls, snaps endpoints cleanly, and records gaps for openings.
+Extracts clean rectilinear & diagonal wall centerlines, preserves short corner/window piers
+while bridging door/window gaps into continuous architectural walls, keeps H/V orthogonality,
+snaps corners & T-junctions cleanly, and records valid opening gaps.
 """
 import math
 import cv2
@@ -10,9 +11,17 @@ from typing import List, Dict, Any, Tuple
 
 
 class WallDetector:
-    def __init__(self, min_wall_length_px: int = 20, max_opening_gap_px: float = 115.0):
+    def __init__(
+        self,
+        min_wall_length_px: int = 18,
+        min_pier_px: int = 10,
+        max_opening_gap_px: float = 140.0,
+        max_recorded_opening_px: float = 92.0,
+    ):
         self.min_wall_length_px = min_wall_length_px
+        self.min_pier_px = min_pier_px
         self.max_opening_gap_px = max_opening_gap_px
+        self.max_recorded_opening_px = max_recorded_opening_px
 
     def detect_walls(
         self, wall_mask: np.ndarray
@@ -24,15 +33,30 @@ class WallDetector:
           - clean_mask: morphological wall mask
         """
         h, w = wall_mask.shape[:2]
-        k_len = max(18, min(h, w) // 42)
-        h_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (k_len, 1))
-        v_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (1, k_len))
+        # Isolate pure long H/V walls first, subtract orthogonal walls to recover short 8-20px corner/window piers safely
+        k_strict = max(24, min(h, w) // 32)
+        strict_h = cv2.morphologyEx(wall_mask, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (k_strict, 1)))
+        strict_v = cv2.morphologyEx(wall_mask, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, k_strict)))
 
-        h_mask = cv2.morphologyEx(wall_mask, cv2.MORPH_OPEN, h_kernel)
-        v_mask = cv2.morphologyEx(wall_mask, cv2.MORPH_OPEN, v_kernel)
+        v_cut = cv2.dilate(cv2.subtract(strict_v, strict_h), cv2.getStructuringElement(cv2.MORPH_RECT, (3, 1)))
+        h_cut = cv2.dilate(cv2.subtract(strict_h, strict_v), cv2.getStructuringElement(cv2.MORPH_RECT, (1, 3)))
 
-        hm, hg = self._extract_and_bridge_axis(h_mask, horiz=True)
-        vm, vg = self._extract_and_bridge_axis(v_mask, horiz=False)
+        k_pier = 8
+        h_mask = cv2.bitwise_or(
+            strict_h,
+            cv2.morphologyEx(cv2.subtract(wall_mask, v_cut), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (k_pier, 1))),
+        )
+        v_mask = cv2.bitwise_or(
+            strict_v,
+            cv2.morphologyEx(cv2.subtract(wall_mask, h_cut), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, k_pier))),
+        )
+        # Re-open strictly slightly above max wall thickness to prevent any orthogonal T-bridge component chaining
+        k_len = max(20, min(h, w) // 40)
+        h_clean = cv2.morphologyEx(h_mask, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (k_pier, 1)))
+        v_clean = cv2.morphologyEx(v_mask, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, k_pier)))
+
+        hm, hg = self._extract_and_bridge_axis(cv2.subtract(h_clean, v_cut), horiz=True)
+        vm, vg = self._extract_and_bridge_axis(cv2.subtract(v_clean, h_cut), horiz=False)
 
         raw_walls: List[Dict[str, Any]] = []
         for idx, (horiz, pos, s, e, thick) in enumerate(hm + vm):
@@ -44,23 +68,22 @@ class WallDetector:
                 "id": f"wall_{idx + 1:03d}",
                 "start": [x1, y1],
                 "end": [x2, y2],
-                "thickness_px": max(5.0, thick),
+                "thickness_px": max(5.0, min(22.0, thick)),
                 "horiz": horiz,
             })
 
-        # Fallback to HoughLinesP for diagonal or sketch walls not covered by H/V strips
+        # Fallback to HoughLinesP for diagonal or sketch/tilted walls not covered by H/V strips
         hv_dilated = cv2.dilate(cv2.bitwise_or(h_mask, v_mask), cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7)))
         diag_rem = cv2.subtract(wall_mask, hv_dilated)
-        if np.count_nonzero(diag_rem) > 0.002 * h * w:
+        if np.count_nonzero(diag_rem) > 0.0018 * h * w:
             lines = cv2.HoughLinesP(
-                diag_rem, 1, np.pi / 180, threshold=25, minLineLength=max(28, k_len), maxLineGap=15
+                diag_rem, 1, np.pi / 180, threshold=24, minLineLength=max(26, k_len), maxLineGap=16
             )
             if lines is not None:
                 for line in lines:
                     x1, y1, x2, y2 = [float(v) for v in line.flatten()[:4]]
                     ang = abs(math.degrees(math.atan2(y2 - y1, x2 - x1))) % 180
-                    # Only keep genuinely diagonal walls (skip near-H/V remnants)
-                    if 12 < ang < 78 or 102 < ang < 168:
+                    if 8 < ang < 82 or 98 < ang < 172:
                         raw_walls.append({
                             "id": f"wall_{len(raw_walls) + 1:03d}",
                             "start": [x1, y1],
@@ -69,8 +92,8 @@ class WallDetector:
                             "horiz": None,
                         })
 
-        # Snap wall endpoints cleanly to nearby corners & perpendicular T-junctions
-        self._snap_corners_and_t_junctions(raw_walls, snap_px=18.0)
+        # Snap wall endpoints cleanly to nearby corners & perpendicular T-junctions without bending axis alignment
+        self._snap_corners_and_t_junctions(raw_walls, snap_px=22.0)
 
         # Classify exterior vs interior using outer bounding box of the floor plan
         all_x = [p for rw in raw_walls for p in (rw["start"][0], rw["end"][0])]
@@ -85,10 +108,10 @@ class WallDetector:
             if math.hypot(ex - sx, ey - sy) < self.min_wall_length_px:
                 continue
             on_outer = (
-                abs(sx - min_x) < 18 or abs(ex - max_x) < 18 or
-                abs(sy - min_y) < 18 or abs(ey - max_y) < 18
+                abs(sx - min_x) < 20 or abs(ex - max_x) < 20 or
+                abs(sy - min_y) < 20 or abs(ey - max_y) < 20
             )
-            is_ext = on_outer or rw["thickness_px"] >= 7.5
+            is_ext = on_outer or rw["thickness_px"] >= 8.0
             walls_out.append({
                 "id": rw["id"],
                 "start": (sx, sy),
@@ -119,10 +142,10 @@ class WallDetector:
         n, _, stats, _ = cv2.connectedComponentsWithStats(mask)
         raw: List[Tuple[float, float, float, float]] = []
         for i in range(1, n):
-            x, y, cw, ch, area = stats[i]
-            if horiz and cw >= self.min_wall_length_px and ch <= 32:
+            x, y, cw, ch, _ = stats[i]
+            if horiz and cw >= self.min_pier_px and ch <= 32:
                 raw.append((float(x), y + ch / 2.0, float(x + cw), float(ch)))
-            elif not horiz and ch >= self.min_wall_length_px and cw <= 32:
+            elif not horiz and ch >= self.min_pier_px and cw <= 32:
                 raw.append((float(y), x + cw / 2.0, float(y + ch), float(cw)))
 
         raw.sort(key=lambda s: (s[1], s[0]))
@@ -162,37 +185,29 @@ class WallDetector:
 
         for g in filtered_groups:
             g.sort(key=lambda s: s[0])
-            pos = sum(s[1] for s in g) / len(g)
+            # Prefer weighted centerline by segment length so tiny piers don't pull long wall axes off-line
+            total_w = sum(max(1.0, s[2] - s[0]) for s in g)
+            pos = sum(s[1] * max(1.0, s[2] - s[0]) for s in g) / total_w
+
             cur_s, _, cur_e, cur_t = g[0]
             for s, _, e, t in g[1:]:
                 gap = s - cur_e
                 if -8.0 <= gap <= self.max_opening_gap_px:
-                    if gap >= 16.0:
+                    if 16.0 <= gap <= self.max_recorded_opening_px:
                         gaps.append((horiz, pos, cur_e, s, gap))
                     cur_e = max(cur_e, e)
                     cur_t = max(cur_t, t)
                 else:
-                    merged.append((horiz, pos, cur_s, cur_e, cur_t))
+                    if (cur_e - cur_s) >= self.min_wall_length_px:
+                        merged.append((horiz, pos, cur_s, cur_e, cur_t))
                     cur_s, cur_e, cur_t = s, e, t
-            merged.append((horiz, pos, cur_s, cur_e, cur_t))
+            if (cur_e - cur_s) >= self.min_wall_length_px:
+                merged.append((horiz, pos, cur_s, cur_e, cur_t))
 
         return merged, gaps
 
-    def _snap_corners_and_t_junctions(self, walls: List[Dict[str, Any]], snap_px: float = 18.0) -> None:
-        # 1. Snap nearby endpoints together
-        pts: List[List[float]] = []
-        for w in walls:
-            pts.append(w["start"])
-            pts.append(w["end"])
-        for i in range(len(pts)):
-            for j in range(i + 1, len(pts)):
-                if math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]) <= snap_px:
-                    ax = (pts[i][0] + pts[j][0]) / 2.0
-                    ay = (pts[i][1] + pts[j][1]) / 2.0
-                    pts[i][0], pts[i][1] = ax, ay
-                    pts[j][0], pts[j][1] = ax, ay
-
-        # 2. Snap free endpoints onto nearby orthogonal/crossing walls (closing T-junctions)
+    def _snap_corners_and_t_junctions(self, walls: List[Dict[str, Any]], snap_px: float = 22.0) -> None:
+        # 1. Snap free endpoints onto perpendicular T-junction walls first while preserving H/V orthogonality
         for idx, w in enumerate(walls):
             for key in ("start", "end"):
                 px, py = w[key]
@@ -207,7 +222,6 @@ class WallDetector:
                     lsq = dx * dx + dy * dy
                     if lsq < 1e-4:
                         continue
-                    # Extend segment slightly by snap_px to catch near-corners cleanly
                     t = ((px - ox1) * dx + (py - oy1) * dy) / lsq
                     seg_len = math.sqrt(lsq)
                     ext = snap_px / seg_len
@@ -219,11 +233,33 @@ class WallDetector:
                             best_d = d
                             best_pt = (qx, qy)
                 if best_pt is not None:
-                    w[key][0], w[key][1] = best_pt
+                    # Keep H/V walls strictly axis-aligned when extension only needs longitudinal reach
+                    if w["horiz"] is True and abs(best_pt[1] - py) <= 12.0:
+                        w[key][0] = best_pt[0]
+                    elif w["horiz"] is False and abs(best_pt[0] - px) <= 12.0:
+                        w[key][1] = best_pt[1]
+                    else:
+                        w[key][0], w[key][1] = best_pt
+
+        # 2. Snap nearby corners together cleanly along H/V coordinates
+        for i in range(len(walls)):
+            for k1 in ("start", "end"):
+                for j in range(i + 1, len(walls)):
+                    for k2 in ("start", "end"):
+                        p1, p2 = walls[i][k1], walls[j][k2]
+                        if math.hypot(p1[0] - p2[0], p1[1] - p2[1]) <= snap_px:
+                            ax = (p1[0] + p2[0]) / 2.0
+                            ay = (p1[1] + p2[1]) / 2.0
+                            if walls[i]["horiz"] is True and walls[j]["horiz"] is False:
+                                ax, ay = p2[0], p1[1]
+                            elif walls[i]["horiz"] is False and walls[j]["horiz"] is True:
+                                ax, ay = p1[0], p2[1]
+                            p1[0], p1[1] = ax, ay
+                            p2[0], p2[1] = ax, ay
 
     def _find_host_wall(self, cx: float, cy: float, walls: List[Dict[str, Any]]) -> str:
         best_id = ""
-        best_d = 18.0
+        best_d = 20.0
         for w in walls:
             x1, y1 = w["start"]
             x2, y2 = w["end"]

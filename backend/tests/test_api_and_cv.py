@@ -62,3 +62,32 @@ def test_generate_3bhk_and_5bhk_candidates():
     assert len(first["floors"]) == 2
     assert first["unit_system"] == "imperial"
     assert first["building"]["roof"]["roof_type"] == "flat"
+
+
+def test_multi_style_floor_plan_cv_modes():
+    from backend.app.ai_engine.pipeline import process_floor_plan
+
+    # 1. Mixed thick-outer + thin-interior blueprint inside a 1px page border + colored CAD dimension lines
+    img = np.full((600, 800, 3), 255, dtype=np.uint8)
+    cv2.rectangle(img, (15, 15), (785, 585), (40, 40, 40), 1)  # thin page frame should be stripped
+    cv2.rectangle(img, (100, 100), (700, 500), (15, 15, 15), 10)  # solid outer walls
+    cv2.line(img, (400, 100), (400, 500), (15, 15, 15), 3)  # thin 3px interior divider
+    cv2.line(img, (100, 300), (400, 300), (15, 15, 15), 3)  # thin 3px interior divider
+    cv2.line(img, (100, 60), (700, 60), (40, 140, 230), 2)  # orange colored CAD dimension line
+    ok, buf1 = cv2.imencode(".png", img)
+    assert ok
+    m1 = process_floor_plan(buf1.tobytes(), scale_meters_per_pixel=0.02, project_name="Mixed CAD")
+    fl1 = m1.floors[0]
+    assert len(fl1.walls) >= 6
+    assert len(fl1.rooms) >= 3
+
+    # 2. Inverted dark navy blueprint (white walls on dark background)
+    dark = np.full((500, 640, 3), (45, 22, 12), dtype=np.uint8)
+    cv2.rectangle(dark, (80, 80), (560, 420), (240, 245, 250), 8)
+    cv2.line(dark, (320, 80), (320, 420), (240, 245, 250), 6)
+    ok2, buf2 = cv2.imencode(".png", dark)
+    assert ok2
+    m2 = process_floor_plan(buf2.tobytes(), scale_meters_per_pixel=0.02, project_name="Dark Blueprint")
+    fl2 = m2.floors[0]
+    assert len(fl2.walls) >= 5
+    assert len(fl2.rooms) >= 2

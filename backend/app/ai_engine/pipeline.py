@@ -131,7 +131,7 @@ def process_floor_plan(
             floor_id="floor_0",
             wall_id=d.get("wall_id"),
             position=PointXZ(x=round(d["position"][0] * effective_scale, 3), z=round(d["position"][1] * effective_scale, 3)),
-            width=max(0.75, min(1.60, round(d["width_px"] * effective_scale, 2))),
+            width=max(0.75, min(1.25 if d.get("door_type", "single") == "single" else 2.0, round(d["width_px"] * effective_scale, 2))),
             height=d["height_m"],
             swing_direction=d.get("swing_direction", "left"),
             door_type=d.get("door_type", "single"),
