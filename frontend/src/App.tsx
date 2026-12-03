@@ -6,7 +6,7 @@ import { PropertiesPanel } from './components/inspector/PropertiesPanel';
 import { FloorLevelBar } from './components/floors/FloorLevelBar';
 import { LandingPage } from './components/landing/LandingPage';
 import { UploadPlanModal } from './components/dashboard/UploadPlanModal';
-import { PromptToPlanModal } from './components/generator/PromptToPlanModal';
+import { HousePlansModal } from './components/generator/HousePlansModal';
 import { FurnitureCatalog } from './components/furniture/FurnitureCatalog';
 import { ScheduleTakeoffsModal } from './components/schedule/ScheduleTakeoffsModal';
 import { ExportModal } from './components/export/ExportModal';
@@ -26,7 +26,7 @@ export default function App() {
   } = useFloorPlanStore();
 
   const [isUploadOpen, setIsUploadOpen] = useState(false);
-  const [isPromptOpen, setIsPromptOpen] = useState(false);
+  const [isHousePlansOpen, setIsHousePlansOpen] = useState(false);
   const [isFurnitureOpen, setIsFurnitureOpen] = useState(false);
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
@@ -38,7 +38,7 @@ export default function App() {
 
       if (e.key === 'Escape') {
         setIsUploadOpen(false);
-        setIsPromptOpen(false);
+        setIsHousePlansOpen(false);
         setIsFurnitureOpen(false);
         setIsScheduleOpen(false);
         setIsExportOpen(false);
@@ -101,25 +101,25 @@ export default function App() {
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#0A0D14] text-[#F1F5F9] font-sans antialiased">
       {currentPage === 'landing' ? (
         <div className="h-full w-full overflow-y-auto">
-          <LandingPage onOpenPromptStudio={() => setIsPromptOpen(true)} />
+          <LandingPage onOpenHousePlans={() => setIsHousePlansOpen(true)} />
         </div>
       ) : (
         <>
           <Navbar
             onOpenUpload={() => setIsUploadOpen(true)}
-            onOpenPromptStudio={() => setIsPromptOpen(true)}
+            onOpenHousePlans={() => setIsHousePlansOpen(true)}
             onOpenFurniture={() => setIsFurnitureOpen(true)}
             onOpenSchedule={() => setIsScheduleOpen(true)}
             onOpenExport={() => setIsExportOpen(true)}
           />
 
-          <main className="relative flex flex-1 overflow-hidden">
+          <main className="relative flex flex-1 flex-col md:flex-row overflow-hidden">
             {viewMode === 'split' && (
               <>
-                <div className="relative h-full w-1/2 border-r border-[#1F2942]">
+                <div className="relative h-1/2 w-full md:h-full md:w-1/2 border-b md:border-b-0 md:border-r border-[#1F2942]">
                   <Canvas2D />
                 </div>
-                <div className="relative h-full w-1/2">
+                <div className="relative h-1/2 w-full md:h-full md:w-1/2">
                   <BuildingScene />
                 </div>
               </>
@@ -144,7 +144,7 @@ export default function App() {
       )}
 
       <UploadPlanModal isOpen={isUploadOpen} onClose={() => setIsUploadOpen(false)} />
-      <PromptToPlanModal isOpen={isPromptOpen} onClose={() => setIsPromptOpen(false)} />
+      <HousePlansModal isOpen={isHousePlansOpen} onClose={() => setIsHousePlansOpen(false)} />
       <FurnitureCatalog isOpen={isFurnitureOpen} onClose={() => setIsFurnitureOpen(false)} />
       <ScheduleTakeoffsModal isOpen={isScheduleOpen} onClose={() => setIsScheduleOpen(false)} />
       <ExportModal isOpen={isExportOpen} onClose={() => setIsExportOpen(false)} />

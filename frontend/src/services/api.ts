@@ -1,5 +1,5 @@
-import { ArchitecturalModel, OverlapReport, PromptTemplate } from '../types/architectural';
-import { PROMPT_TEMPLATES } from '../data/presets';
+import { ArchitecturalModel, HousePresetSpec, OverlapReport } from '../types/architectural';
+import { HOUSE_PRESETS } from '../data/presets';
 
 const API_BASE = '/api/v1';
 
@@ -35,22 +35,21 @@ export async function validateGeometryApi(
   return res.json();
 }
 
-export async function fetchPromptTemplatesApi(): Promise<PromptTemplate[]> {
+export async function fetchHousePresetsApi(): Promise<HousePresetSpec[]> {
   try {
-    const res = await fetch(`${API_BASE}/prompt-templates`);
-    if (!res.ok) return PROMPT_TEMPLATES;
+    const res = await fetch(`${API_BASE}/house-presets`);
+    if (!res.ok) return HOUSE_PRESETS;
     const data = await res.json();
-    return data.templates || PROMPT_TEMPLATES;
+    return data.presets || HOUSE_PRESETS;
   } catch {
-    return PROMPT_TEMPLATES;
+    return HOUSE_PRESETS;
   }
 }
 
 export interface GeneratePlanParams {
-  prompt: string;
+  preset_id: string;
   target_area_sqm: number;
   bedrooms_count: number;
-  bathrooms_count: number;
   floors_count: number;
   style: string;
   roof_type: string;

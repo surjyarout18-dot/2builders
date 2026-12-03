@@ -5,6 +5,7 @@ import {
   Door,
   Floor,
   FurnitureItem,
+  HousePresetId,
   LightingPreset,
   PointXZ,
   Roof,
@@ -27,7 +28,7 @@ import {
   validateOpeningOnWall,
 } from '../utils/geometrySolver';
 
-const STORAGE_KEY = '2builders_active_house_v2';
+const STORAGE_KEY = '2builders_active_house_v3';
 
 export interface PendingFurnitureSpec {
   name: string;
@@ -52,7 +53,7 @@ function loadSavedModel(): ArchitecturalModel {
   } catch {
     // Ignore invalid storage payload
   }
-  return createSampleHouse('villa');
+  return createSampleHouse('3bhk');
 }
 
 function persistModel(model: ArchitecturalModel) {
@@ -115,6 +116,9 @@ interface FloorPlanState {
   toggleShowUnderlay: () => void;
   clearConflictMessage: () => void;
 
+  toggleRoomLight: (roomId: string) => void;
+  setAllRoomLights: (on: boolean) => void;
+
   setPendingFurniture: (spec: PendingFurnitureSpec | null) => void;
   rotatePendingFurniture: () => void;
   toggleCompanion: () => void;
@@ -124,7 +128,7 @@ interface FloorPlanState {
   tapNavigateTo: (pt: PointXZ, moveCamera?: boolean) => void;
 
   setModel: (model: ArchitecturalModel) => void;
-  loadSamplePlan: (kind: 'villa' | 'duplex' | 'studio') => void;
+  loadSamplePlan: (kind: HousePresetId) => void;
   navigateToRoom: (roomId: string) => void;
   clearCameraTarget: () => void;
 
@@ -184,9 +188,9 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
   activeFloorIndex: 0,
   showAllFloors: true,
   selectedEntity: { type: null, id: null },
-  unitSystem: initialModel.unit_system || 'metric',
+  unitSystem: initialModel.unit_system || 'imperial',
   isDollhouseView: true,
-  lightingPreset: 'day',
+  lightingPreset: 'night',
   isFirstPerson: false,
   walkthroughPosition: { x: initialSpawn.x, y: 1.65, z: initialSpawn.z },
   walkthroughPath: [],
@@ -222,7 +226,7 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
   setSelectedEntity: (entity) => set({ selectedEntity: entity }),
   toggleUnitSystem: () =>
     set((s) => {
-      const next: UnitSystem = s.unitSystem === 'metric' ? 'imperial' : 'metric';
+      const next: UnitSystem = s.unitSystem === 'imperial' ? 'metric' : 'imperial';
       const nextModel = { ...s.model, unit_system: next };
       persistModel(nextModel);
       return { unitSystem: next, model: nextModel };
@@ -231,15 +235,19 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
   setLightingPreset: (preset) => set({ lightingPreset: preset }),
   toggleRoofVisibility: () =>
     set((s) => {
+      const nextVisible = !s.model.building.roof.visible;
       const nextModel: ArchitecturalModel = {
         ...s.model,
         building: {
           ...s.model.building,
-          roof: { ...s.model.building.roof, visible: !s.model.building.roof.visible },
+          roof: { ...s.model.building.roof, visible: nextVisible },
         },
       };
       persistModel(nextModel);
-      return { model: nextModel };
+      return {
+        model: nextModel,
+        isDollhouseView: nextVisible ? false : s.isDollhouseView,
+      };
     }),
   updateRoof: (updates) =>
     set((s) => {
@@ -251,7 +259,10 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
         },
       };
       persistModel(nextModel);
-      return { model: nextModel };
+      return {
+        model: nextModel,
+        isDollhouseView: updates.visible ? false : s.isDollhouseView,
+      };
     }),
   toggleFirstPerson: () =>
     set((s) => ({
@@ -265,11 +276,42 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
   toggleShowUnderlay: () => set((s) => ({ showUnderlay: !s.showUnderlay })),
   clearConflictMessage: () => set({ conflictMessage: null }),
 
+  toggleRoomLight: (roomId) =>
+    set((s) =>
+      commitFloorUpdate(
+        s,
+        (fl) => ({
+          ...fl,
+          rooms: fl.rooms.map((r) =>
+            r.id === roomId ? { ...r, light_on: r.light_on === false ? true : false } : r
+          ),
+        }),
+        false
+      )
+    ),
+
+  setAllRoomLights: (on) =>
+    set((s) =>
+      commitFloorUpdate(
+        s,
+        (fl) => ({
+          ...fl,
+          rooms: fl.rooms.map((r) => ({ ...r, light_on: on })),
+        }),
+        false
+      )
+    ),
+
   setPendingFurniture: (spec) => set({ pendingFurniture: spec, activeTool: 'select', conflictMessage: null }),
   rotatePendingFurniture: () =>
     set((s) =>
       s.pendingFurniture
-        ? { pendingFurniture: { ...s.pendingFurniture, rotation_y: (s.pendingFurniture.rotation_y + Math.PI / 4) % (Math.PI * 2) } }
+        ? {
+            pendingFurniture: {
+              ...s.pendingFurniture,
+              rotation_y: (s.pendingFurniture.rotation_y + Math.PI / 4) % (Math.PI * 2),
+            },
+          }
         : s
     ),
   toggleCompanion: () => set((s) => ({ companionEnabled: !s.companionEnabled })),
@@ -311,12 +353,24 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
   },
 
   setModel: (model) => {
-    const solvedFloors = model.floors.map((fl) => solveFloorZeroOverlap(fl).floor);
-    const cleaned = { ...model, floors: solvedFloors };
+    const solvedFloors = model.floors.map((fl) => ({
+      ...solveFloorZeroOverlap(fl).floor,
+      rooms: fl.rooms.map((r) => ({ ...r, light_on: r.light_on ?? true })),
+    }));
+    const cleaned: ArchitecturalModel = {
+      ...model,
+      unit_system: model.unit_system || 'imperial',
+      building: {
+        ...model.building,
+        roof: { ...model.building.roof, roof_type: model.building.roof?.roof_type || 'flat' },
+      },
+      floors: solvedFloors,
+    };
     const spawn = getDefaultSpawnPoint(cleaned);
     persistModel(cleaned);
     set({
       model: cleaned,
+      unitSystem: cleaned.unit_system,
       activeFloorIndex: 0,
       selectedEntity: { type: null, id: null },
       companionPos: spawn,
@@ -423,6 +477,7 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
           polygon: poly,
           floor_material: 'hardwood_oak',
           wall_color: '#F8FAFC',
+          light_on: true,
         };
         return {
           ...fl,
@@ -631,9 +686,7 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
       height: spec.height,
       color: spec.color,
     });
-    if (ok) {
-      set({ pendingFurniture: null });
-    }
+    if (ok) set({ pendingFurniture: null });
     return ok;
   },
 
@@ -643,14 +696,9 @@ export const useFloorPlanStore = create<FloorPlanState>((set, get) => ({
     if (!fl) return false;
     const target = fl.furniture.find((f) => f.id === id);
     if (!target) return false;
-    const check = validateFurniturePlacement(
-      { ...target, position: pt },
-      fl.walls,
-      fl.furniture
-    );
-    if (!check.valid) {
-      return false;
-    }
+    const check = validateFurniturePlacement({ ...target, position: pt }, fl.walls, fl.furniture);
+    if (!check.valid) return false;
+
     set((st) =>
       commitFloorUpdate(
         st,

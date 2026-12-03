@@ -1,16 +1,15 @@
 """
 FastAPI REST Endpoints for 2builders.
-Supports both stateless Vercel serverless endpoints (analyze-upload, validate-geometry,
-generate-plan, prompt-templates, export/glb, export/obj) and local project sessions.
+Supports stateless Vercel serverless endpoints and 3BHK/4BHK/5BHK/Villa generators.
 """
 import uuid
 import time
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, Optional
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Response
 from pydantic import BaseModel
 from backend.app.schemas import ArchitecturalModel, FloorSchema, BuildingSchema, ScaleCalibrationSchema
 from backend.app.ai_engine.pipeline import process_floor_plan
-from backend.app.ai_engine.layout_generator import generate_candidate_layouts, FLOOR_PLAN_PROMPT_TEMPLATES
+from backend.app.ai_engine.layout_generator import generate_candidate_layouts, HOUSE_PRESET_SPECS
 from backend.app.geometry_engine.overlap_solver import clean_and_solve_model
 from backend.app.geometry_engine.glb_exporter import export_model_to_glb, export_model_to_obj
 
@@ -31,18 +30,17 @@ class AnalyzeRequest(BaseModel):
 
 
 class GeneratePlanRequest(BaseModel):
-    prompt: Optional[str] = "Modern 3-bedroom family house"
-    target_area_sqm: float = 120.0
+    preset_id: str = "3bhk"
+    target_area_sqm: float = 138.0
     bedrooms_count: int = 3
-    bathrooms_count: int = 2
     floors_count: int = 1
     style: str = "modern"
-    roof_type: str = "gable"
+    roof_type: str = "flat"
 
 
 @router.get("/health")
 def health_check() -> Dict[str, Any]:
-    return {"status": "ok", "service": "2builders", "version": "2.0.0"}
+    return {"status": "ok", "service": "2builders", "version": "2.1.0"}
 
 
 @router.post("/analyze-upload")
@@ -51,10 +49,6 @@ async def analyze_upload_stateless(
     scale_meters_per_pixel: float = Form(0.02),
     project_name: str = Form("Converted Floor Plan House"),
 ) -> ArchitecturalModel:
-    """
-    Stateless one-shot floor plan image -> zero-overlap 3D ArchitecturalModel.
-    Designed for Vercel Serverless compatibility without cross-request memory reliance.
-    """
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="Empty file uploaded")
@@ -70,25 +64,23 @@ async def analyze_upload_stateless(
 
 @router.post("/validate-geometry")
 def validate_geometry_stateless(model: ArchitecturalModel) -> Dict[str, Any]:
-    """Runs the zero-overlap geometry solver on an ArchitecturalModel and returns cleaned data."""
     solved, report = clean_and_solve_model(model)
     return {"model": solved, "overlap_report": report}
 
 
-@router.get("/prompt-templates")
-def list_prompt_templates() -> Dict[str, Any]:
-    """Returns the 15 curated 2D, 3D cutaway, and full house plan prompt templates."""
-    return {"count": len(FLOOR_PLAN_PROMPT_TEMPLATES), "templates": FLOOR_PLAN_PROMPT_TEMPLATES}
+@router.get("/house-presets")
+def list_house_presets() -> Dict[str, Any]:
+    """Returns 3BHK, 4BHK, 5BHK, and Villa preset specifications."""
+    return {"count": len(HOUSE_PRESET_SPECS), "presets": HOUSE_PRESET_SPECS}
 
 
 @router.post("/generate-plan")
 def generate_plan_endpoint(req: GeneratePlanRequest) -> Dict[str, Any]:
-    """Generates 3 zero-overlap candidate 2D/3D house models from user specifications."""
+    """Generates 3 zero-overlap candidate 2D/3D house models for 3BHK/4BHK/5BHK/Villas."""
     candidates = generate_candidate_layouts(
-        prompt=req.prompt or "Modern family house",
+        preset_id=req.preset_id,
         target_area_sqm=req.target_area_sqm,
         bedrooms_count=req.bedrooms_count,
-        bathrooms_count=req.bathrooms_count,
         floors_count=req.floors_count,
         style=req.style,
         roof_type=req.roof_type,
@@ -98,7 +90,6 @@ def generate_plan_endpoint(req: GeneratePlanRequest) -> Dict[str, Any]:
 
 @router.post("/export/glb")
 def export_glb_stateless(model: ArchitecturalModel) -> Response:
-    """Stateless binary GLB export from any ArchitecturalModel JSON."""
     solved, _ = clean_and_solve_model(model)
     data = export_model_to_glb(solved)
     safe_name = (solved.name or "house_model").replace(" ", "_")
@@ -111,7 +102,6 @@ def export_glb_stateless(model: ArchitecturalModel) -> Response:
 
 @router.post("/export/obj")
 def export_obj_stateless(model: ArchitecturalModel) -> Response:
-    """Stateless Wavefront OBJ export from any ArchitecturalModel JSON."""
     solved, _ = clean_and_solve_model(model)
     obj_text = export_model_to_obj(solved)
     safe_name = (solved.name or "house_model").replace(" ", "_")
@@ -122,7 +112,6 @@ def export_obj_stateless(model: ArchitecturalModel) -> Response:
     )
 
 
-# Local stateful project endpoints (kept for local workflow convenience)
 @router.post("/projects")
 def create_project(req: CreateProjectRequest) -> Dict[str, Any]:
     project_id = f"proj_{uuid.uuid4().hex[:8]}"

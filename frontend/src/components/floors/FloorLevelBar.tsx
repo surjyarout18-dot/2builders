@@ -7,7 +7,7 @@ export const FloorLevelBar: React.FC = () => {
     useFloorPlanStore();
 
   return (
-    <div className="pointer-events-auto absolute bottom-16 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 rounded-xl border border-[#1F2942] bg-[#070A14]/90 p-1 shadow-2xl backdrop-blur-xl">
+    <div className="pointer-events-auto absolute bottom-14 md:bottom-16 left-2 sm:left-1/2 sm:-translate-x-1/2 z-20 flex max-w-[calc(100%-16px)] items-center gap-1 overflow-x-auto scrollbar-none rounded-xl border border-[#1F2942] bg-[#070A14]/90 p-1 shadow-2xl backdrop-blur-xl">
       <button
         onClick={toggleShowAllFloors}
         title={showAllFloors ? 'Showing all stacked floors' : 'Isolating active floor'}

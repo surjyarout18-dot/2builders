@@ -469,6 +469,7 @@ def _resolve_room_overlaps(rooms: List[RoomSchema]) -> Tuple[List[RoomSchema], i
                 polygon=[PointXZ(x=round(c[0], 3), z=round(c[1], 3)) for c in coords],
                 floor_material=r.floor_material,
                 wall_color=r.wall_color,
+                light_on=r.light_on,
             )
         )
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bot, Compass, Eye, Home, Layers, Moon, RotateCcw, Sun, Sunrise, Sunset, User } from 'lucide-react';
+import { Bot, Compass, Eye, Home, Layers, Lightbulb, Moon, RotateCcw, Sun, Sunrise, Sunset, User } from 'lucide-react';
 import { useFloorPlanStore } from '../../store/useFloorPlanStore';
 import { LightingPreset } from '../../types/architectural';
 
@@ -7,23 +7,27 @@ interface ViewerControlsProps {
   onSetCameraView: (view: 'top' | 'iso' | 'front') => void;
 }
 
-const LIGHTING_ORDER: LightingPreset[] = ['morning', 'day', 'golden', 'night'];
+const LIGHTING_ORDER: LightingPreset[] = ['night', 'morning', 'day', 'golden'];
 
 export const ViewerControls: React.FC<ViewerControlsProps> = ({ onSetCameraView }) => {
   const {
+    model,
+    activeFloorIndex,
     isDollhouseView,
     toggleDollhouseView,
     lightingPreset,
     setLightingPreset,
     isFirstPerson,
     toggleFirstPerson,
-    model,
     toggleRoofVisibility,
     companionEnabled,
     toggleCompanion,
+    setAllRoomLights,
   } = useFloorPlanStore();
 
   const isRoofVisible = model.building.roof.visible;
+  const floor = model.floors[activeFloorIndex] || model.floors[0];
+  const anyLightOn = floor?.rooms.some((r) => r.light_on !== false) ?? true;
 
   const cycleLighting = () => {
     const idx = LIGHTING_ORDER.indexOf(lightingPreset);
@@ -40,27 +44,27 @@ export const ViewerControls: React.FC<ViewerControlsProps> = ({ onSetCameraView 
       : Sun;
 
   return (
-    <div className="absolute right-4 top-4 z-20 flex flex-wrap items-center gap-1 rounded-xl border border-[#1F2942] bg-[#070A14]/90 p-1.5 shadow-2xl backdrop-blur-xl">
+    <div className="absolute right-2 sm:right-4 top-2 sm:top-4 z-20 flex max-w-[calc(100%-16px)] flex-wrap items-center gap-1 rounded-xl border border-[#1F2942] bg-[#070A14]/90 p-1 sm:p-1.5 shadow-2xl backdrop-blur-xl">
       <button
         onClick={() => onSetCameraView('top')}
-        title="Top-Down Plan View"
+        title="Top View"
         className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-mono text-[#94A3B8] hover:bg-[#1F2942] hover:text-white"
       >
         <Eye className="h-3.5 w-3.5" />
-        <span>Top</span>
+        <span className="hidden sm:inline">Top</span>
       </button>
       <button
         onClick={() => onSetCameraView('iso')}
-        title="3D Isometric House View"
+        title="3D Iso View"
         className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-mono text-[#94A3B8] hover:bg-[#1F2942] hover:text-white"
       >
         <Compass className="h-3.5 w-3.5" />
-        <span>Iso</span>
+        <span className="hidden sm:inline">Iso</span>
       </button>
       <button
         onClick={() => onSetCameraView('front')}
         title="Front Elevation"
-        className="flex h-8 items-center rounded-lg px-2 text-xs font-mono text-[#94A3B8] hover:bg-[#1F2942] hover:text-white"
+        className="hidden sm:flex h-8 items-center rounded-lg px-2 text-xs font-mono text-[#94A3B8] hover:bg-[#1F2942] hover:text-white"
       >
         <span>Front</span>
       </button>
@@ -69,7 +73,7 @@ export const ViewerControls: React.FC<ViewerControlsProps> = ({ onSetCameraView 
 
       <button
         onClick={toggleRoofVisibility}
-        title={isRoofVisible ? 'Hide Roof' : 'Show 3D Roof'}
+        title={isRoofVisible ? 'Hide Flat Roof' : 'Show Flat Roof'}
         className={`flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-mono transition-all ${
           isRoofVisible
             ? 'bg-[#10B981] text-[#070A14] font-bold'
@@ -77,12 +81,12 @@ export const ViewerControls: React.FC<ViewerControlsProps> = ({ onSetCameraView 
         }`}
       >
         <Home className="h-3.5 w-3.5" />
-        <span>Roof</span>
+        <span className="hidden md:inline">Roof</span>
       </button>
 
       <button
         onClick={toggleDollhouseView}
-        title="Toggle Dollhouse Cutaway vs Full-Height Walls"
+        title="Cutaway vs Full Walls"
         className={`flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-mono transition-all ${
           isDollhouseView
             ? 'bg-[#00F0FF] text-[#070A14] font-bold'
@@ -90,12 +94,25 @@ export const ViewerControls: React.FC<ViewerControlsProps> = ({ onSetCameraView 
         }`}
       >
         <Layers className="h-3.5 w-3.5" />
-        <span>{isDollhouseView ? 'Cutaway' : 'Full Walls'}</span>
+        <span className="hidden md:inline">{isDollhouseView ? 'Cutaway' : 'Full'}</span>
+      </button>
+
+      <button
+        onClick={() => setAllRoomLights(!anyLightOn)}
+        title={anyLightOn ? 'Turn All Room Lights OFF' : 'Turn All Room Lights ON'}
+        className={`flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-mono transition-all ${
+          anyLightOn
+            ? 'bg-[#F59E0B]/20 text-[#FDE047] border border-[#F59E0B]/40'
+            : 'text-[#64748B] hover:bg-[#1F2942] hover:text-white'
+        }`}
+      >
+        <Lightbulb className="h-3.5 w-3.5" />
+        <span className="hidden lg:inline">{anyLightOn ? 'Lights ON' : 'Lights OFF'}</span>
       </button>
 
       <button
         onClick={toggleCompanion}
-        title={companionEnabled ? 'Hide Home Robo Companion' : 'Show Home Robo Companion'}
+        title={companionEnabled ? 'Hide Home Robo' : 'Show Home Robo'}
         className={`flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-mono transition-all ${
           companionEnabled
             ? 'bg-[#38BDF8]/20 text-[#38BDF8] border border-[#38BDF8]/40'
@@ -103,12 +120,11 @@ export const ViewerControls: React.FC<ViewerControlsProps> = ({ onSetCameraView 
         }`}
       >
         <Bot className="h-3.5 w-3.5" />
-        <span className="hidden sm:inline">Robo</span>
       </button>
 
       <button
         onClick={cycleLighting}
-        title={`Lighting: ${lightingPreset} (click to cycle)`}
+        title={`Sky: ${lightingPreset} (click to cycle)`}
         className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-mono text-[#FDBA74] hover:bg-[#1F2942]"
       >
         <LightIcon className="h-3.5 w-3.5" />
@@ -117,7 +133,7 @@ export const ViewerControls: React.FC<ViewerControlsProps> = ({ onSetCameraView 
 
       <button
         onClick={toggleFirstPerson}
-        title="Walkthrough Mode (WASD + Doorway Pass-Through)"
+        title="Walkthrough Mode (WASD + Doors)"
         className={`flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-mono transition-all ${
           isFirstPerson
             ? 'bg-[#00F0FF] text-[#070A14] font-bold'
@@ -125,7 +141,7 @@ export const ViewerControls: React.FC<ViewerControlsProps> = ({ onSetCameraView 
         }`}
       >
         <User className="h-3.5 w-3.5" />
-        <span>Walk</span>
+        <span className="hidden sm:inline">Walk</span>
       </button>
 
       <button

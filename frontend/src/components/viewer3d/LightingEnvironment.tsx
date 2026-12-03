@@ -1,9 +1,10 @@
 import React from 'react';
+import { Stars } from '@react-three/drei';
 import { useFloorPlanStore } from '../../store/useFloorPlanStore';
 import { polygonCentroid } from '../../utils/geometrySolver';
 
 export const LightingEnvironment: React.FC = () => {
-  const { lightingPreset, model, activeFloorIndex } = useFloorPlanStore();
+  const { lightingPreset, model, activeFloorIndex, isDollhouseView } = useFloorPlanStore();
   const floor = model.floors[activeFloorIndex] || model.floors[0];
 
   const config = {
@@ -38,23 +39,23 @@ export const LightingEnvironment: React.FC = () => {
       hemiGround: '#1E293B',
     },
     night: {
-      bg: '#060A13',
-      fog: '#060A13',
-      sunPos: [-12, 20, -14] as [number, number, number],
-      sunColor: '#60A5FA',
-      sunIntensity: 0.35,
-      ambIntensity: 0.25,
+      bg: '#040711',
+      fog: '#040711',
+      sunPos: [24, 28, -24] as [number, number, number],
+      sunColor: '#93C5FD',
+      sunIntensity: 0.42,
+      ambIntensity: 0.22,
       hemiSky: '#1E3A8A',
-      hemiGround: '#0F172A',
+      hemiGround: '#090D18',
     },
   }[lightingPreset];
 
   return (
     <>
       <color attach="background" args={[config.bg]} />
-      <fog attach="fog" args={[config.fog, 45, 110]} />
+      <fog attach="fog" args={[config.fog, 55, 130]} />
       <ambientLight intensity={config.ambIntensity} />
-      <hemisphereLight args={[config.hemiSky, config.hemiGround, 0.55]} />
+      <hemisphereLight args={[config.hemiSky, config.hemiGround, 0.5]} />
       <directionalLight
         position={config.sunPos}
         intensity={config.sunIntensity}
@@ -69,20 +70,50 @@ export const LightingEnvironment: React.FC = () => {
         shadow-bias={-0.0004}
       />
 
+      {/* Starry Night Sky + Glowing Moon */}
+      {lightingPreset === 'night' && (
+        <group>
+          <Stars radius={85} depth={45} count={2800} factor={3.6} saturation={0.15} fade speed={0.4} />
+          {/* Moon Sphere */}
+          <mesh position={[28, 32, -34]}>
+            <sphereGeometry args={[2.3, 32, 32]} />
+            <meshBasicMaterial color="#FEF9C3" />
+          </mesh>
+          {/* Soft Moon Halo */}
+          <mesh position={[28, 32, -34]}>
+            <sphereGeometry args={[3.1, 24, 24]} />
+            <meshBasicMaterial color="#93C5FD" transparent opacity={0.16} />
+          </mesh>
+        </group>
+      )}
+
+      {/* Per-Room Warm Lights (respecting each room's light_on switch) */}
       {(lightingPreset === 'night' || lightingPreset === 'golden') &&
-        floor?.rooms.map((room) => {
-          const c = polygonCentroid(room.polygon);
-          return (
-            <pointLight
-              key={`light_${room.id}`}
-              position={[c.x, floor.elevation + floor.height - 0.35, c.z]}
-              color="#FFD59A"
-              intensity={lightingPreset === 'night' ? 4.5 : 1.4}
-              distance={9.5}
-              decay={1.8}
-            />
-          );
-        })}
+        model.floors.map((fl) =>
+          fl.rooms.map((room) => {
+            if (room.light_on === false) return null;
+            const c = polygonCentroid(room.polygon);
+            const lampY = isDollhouseView ? fl.elevation + 1.35 : fl.elevation + fl.height - 0.25;
+            return (
+              <group key={`light_${fl.id}_${room.id}`}>
+                <pointLight
+                  position={[c.x, lampY, c.z]}
+                  color="#FFD394"
+                  intensity={lightingPreset === 'night' ? 6.2 : 1.8}
+                  distance={10.5}
+                  decay={1.7}
+                />
+                {/* Subtle Warm Lamp Orb when active */}
+                {(!isDollhouseView || fl.id === floor?.id) && (
+                  <mesh position={[c.x, fl.elevation + (isDollhouseView ? 1.42 : fl.height - 0.12), c.z]}>
+                    <sphereGeometry args={[0.1, 14, 14]} />
+                    <meshBasicMaterial color="#FEF08A" />
+                  </mesh>
+                )}
+              </group>
+            );
+          })
+        )}
     </>
   );
 };

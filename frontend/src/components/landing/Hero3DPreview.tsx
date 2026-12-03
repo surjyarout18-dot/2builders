@@ -11,7 +11,7 @@ import { ParametricRoofMesh } from '../viewer3d/ParametricRoofMesh';
 import { ParametricFurnitureMesh } from '../furniture/ParametricFurnitureMesh';
 import { LightingEnvironment } from '../viewer3d/LightingEnvironment';
 import { SiteGroundMesh } from '../viewer3d/SiteGroundMesh';
-import { Home, Layers, Sun, Moon } from 'lucide-react';
+import { Home, Layers, Lightbulb, Moon, Sun } from 'lucide-react';
 
 export const Hero3DPreview: React.FC = () => {
   const {
@@ -21,19 +21,21 @@ export const Hero3DPreview: React.FC = () => {
     toggleRoofVisibility,
     lightingPreset,
     setLightingPreset,
+    setAllRoomLights,
   } = useFloorPlanStore();
 
   const floor = model.floors[0];
   const topFloor = model.floors[model.floors.length - 1];
   const pts = floor?.walls.flatMap((w) => [w.start, w.end]) || [];
-  const cx = pts.length ? (Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x))) / 2 : 5;
-  const cz = pts.length ? (Math.min(...pts.map((p) => p.z)) + Math.max(...pts.map((p) => p.z))) / 2 : 4;
+  const cx = pts.length ? (Math.min(...pts.map((p) => p.x)) + Math.max(...pts.map((p) => p.x))) / 2 : 6;
+  const cz = pts.length ? (Math.min(...pts.map((p) => p.z)) + Math.max(...pts.map((p) => p.z))) / 2 : 5;
+  const anyLightOn = floor?.rooms.some((r) => r.light_on !== false) ?? true;
 
   return (
-    <div className="relative h-[430px] w-full overflow-hidden rounded-2xl border border-[#1F2942] bg-[#070A11] shadow-2xl">
+    <div className="relative h-[300px] sm:h-[430px] w-full overflow-hidden rounded-2xl border border-[#1F2942] bg-[#040711] shadow-2xl">
       <Canvas
         shadows
-        camera={{ position: [cx + 11, 10, cz + 12], fov: 40 }}
+        camera={{ position: [cx + 12, 10, cz + 13], fov: 42 }}
         gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.12 }}
       >
         <LightingEnvironment />
@@ -41,7 +43,7 @@ export const Hero3DPreview: React.FC = () => {
           target={[cx, 0.8, cz]}
           enableZoom={true}
           autoRotate
-          autoRotateSpeed={0.6}
+          autoRotateSpeed={0.5}
           maxPolarAngle={Math.PI / 2 - 0.05}
         />
         <SiteGroundMesh site={model.building.site} groundFloor={floor} />
@@ -88,10 +90,9 @@ export const Hero3DPreview: React.FC = () => {
         {topFloor && <ParametricRoofMesh topFloor={topFloor} roof={model.building.roof} />}
       </Canvas>
 
-      {/* Quick Preview Controls */}
-      <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between pointer-events-none">
+      <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
         <div className="rounded-lg border border-[#1F2942] bg-[#0A0D14]/85 px-2.5 py-1 font-mono text-[10px] text-[#00F0FF] backdrop-blur-md">
-          Interactive 3D House Preview · Drag to Orbit
+          {model.name} · Drag to Orbit
         </div>
         <div className="flex items-center gap-1.5 pointer-events-auto">
           <button
@@ -103,7 +104,7 @@ export const Hero3DPreview: React.FC = () => {
             }`}
           >
             <Layers className="h-3 w-3" />
-            <span>{isDollhouseView ? 'Cutaway' : 'Full Walls'}</span>
+            <span>{isDollhouseView ? 'Cutaway' : 'Full'}</span>
           </button>
           <button
             onClick={toggleRoofVisibility}
@@ -114,10 +115,22 @@ export const Hero3DPreview: React.FC = () => {
             }`}
           >
             <Home className="h-3 w-3" />
-            <span>Roof</span>
+            <span>Flat Roof</span>
+          </button>
+          <button
+            onClick={() => setAllRoomLights(!anyLightOn)}
+            title="Toggle Room Lights"
+            className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-mono backdrop-blur-md ${
+              anyLightOn
+                ? 'border-[#F59E0B]/50 bg-[#F59E0B]/20 text-[#FDE047]'
+                : 'border-[#1F2942] bg-[#0A0D14]/85 text-[#64748B]'
+            }`}
+          >
+            <Lightbulb className="h-3 w-3" />
           </button>
           <button
             onClick={() => setLightingPreset(lightingPreset === 'night' ? 'day' : 'night')}
+            title="Toggle Night Stars & Moon / Day"
             className="flex items-center gap-1 rounded-lg border border-[#1F2942] bg-[#0A0D14]/85 px-2 py-1 text-[11px] font-mono text-[#FDBA74] backdrop-blur-md"
           >
             {lightingPreset === 'night' ? <Moon className="h-3 w-3" /> : <Sun className="h-3 w-3" />}

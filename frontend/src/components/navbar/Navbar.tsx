@@ -1,23 +1,25 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Armchair,
   Box,
   Boxes,
+  Building2,
   Download,
   FileSpreadsheet,
   Home,
+  Menu,
   Split,
   Square,
   UploadCloud,
   User,
-  Wand2,
+  X,
 } from 'lucide-react';
 import { useFloorPlanStore } from '../../store/useFloorPlanStore';
 import { ViewMode } from '../../types/architectural';
 
 interface NavbarProps {
   onOpenUpload: () => void;
-  onOpenPromptStudio: () => void;
+  onOpenHousePlans: () => void;
   onOpenFurniture: () => void;
   onOpenSchedule: () => void;
   onOpenExport: () => void;
@@ -25,24 +27,25 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({
   onOpenUpload,
-  onOpenPromptStudio,
+  onOpenHousePlans,
   onOpenFurniture,
   onOpenSchedule,
   onOpenExport,
 }) => {
   const { viewMode, setViewMode, model, unitSystem, toggleUnitSystem, setCurrentPage } =
     useFloorPlanStore();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const modes: { id: ViewMode; label: string; icon: React.ReactNode }[] = [
-    { id: '2d', label: '2D Plan', icon: <Square className="h-3.5 w-3.5" /> },
-    { id: 'split', label: 'Split 2D/3D', icon: <Split className="h-3.5 w-3.5" /> },
-    { id: '3d', label: '3D House', icon: <Box className="h-3.5 w-3.5" /> },
-    { id: 'walkthrough', label: 'Walk', icon: <User className="h-3.5 w-3.5" /> },
+  const modes: { id: ViewMode; label: string; shortLabel: string; icon: React.ReactNode }[] = [
+    { id: '2d', label: '2D Plan', shortLabel: '2D', icon: <Square className="h-3.5 w-3.5" /> },
+    { id: 'split', label: 'Split 2D/3D', shortLabel: 'Split', icon: <Split className="h-3.5 w-3.5" /> },
+    { id: '3d', label: '3D House', shortLabel: '3D', icon: <Box className="h-3.5 w-3.5" /> },
+    { id: 'walkthrough', label: 'Walk', shortLabel: 'Walk', icon: <User className="h-3.5 w-3.5" /> },
   ];
 
   return (
-    <header className="flex h-14 w-full shrink-0 items-center justify-between border-b border-[#1F2942] bg-[#0A0D14] px-4 select-none z-30">
-      <div className="flex items-center gap-3">
+    <header className="relative flex h-13 sm:h-14 w-full shrink-0 items-center justify-between border-b border-[#1F2942] bg-[#0A0D14] px-2.5 sm:px-4 select-none z-30">
+      <div className="flex items-center gap-2">
         <button
           onClick={() => setCurrentPage('landing')}
           className="flex items-center gap-2 text-left hover:opacity-90"
@@ -50,11 +53,11 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#00F0FF]/15 text-[#00F0FF] ring-1 ring-[#00F0FF]/35">
             <Boxes className="h-4 w-4" />
           </div>
-          <div>
+          <div className="hidden sm:block">
             <div className="text-sm font-extrabold tracking-tight text-white">
               2<span className="text-[#00F0FF]">builders</span>
             </div>
-            <div className="font-mono text-[10px] text-[#94A3B8] max-w-[160px] truncate">
+            <div className="font-mono text-[10px] text-[#94A3B8] max-w-[140px] truncate">
               {model.name}
             </div>
           </div>
@@ -71,39 +74,42 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         <button
           onClick={toggleUnitSystem}
-          title="Switch Metric / Imperial"
-          className="hidden md:flex items-center gap-1 rounded-lg border border-[#1F2942] bg-[#111726] px-2 py-1 font-mono text-[11px] font-bold"
+          title="Switch Feet (ft) / Meters (m)"
+          className="flex items-center gap-1 rounded-lg border border-[#1F2942] bg-[#111726] px-2 py-1 font-mono text-[11px] font-bold"
         >
-          <span className={unitSystem === 'metric' ? 'text-[#00F0FF]' : 'text-[#64748B]'}>m</span>
-          <span className="text-[#475569]">/</span>
           <span className={unitSystem === 'imperial' ? 'text-[#00F0FF]' : 'text-[#64748B]'}>ft</span>
+          <span className="text-[#475569]">/</span>
+          <span className={unitSystem === 'metric' ? 'text-[#00F0FF]' : 'text-[#64748B]'}>m</span>
         </button>
       </div>
 
-      <div className="flex items-center rounded-xl border border-[#1F2942] bg-[#111726] p-1">
+      {/* View Switcher */}
+      <div className="flex items-center rounded-xl border border-[#1F2942] bg-[#111726] p-0.5 sm:p-1">
         {modes.map((m) => (
           <button
             key={m.id}
             onClick={() => setViewMode(m.id)}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all ${
+            className={`flex items-center gap-1 rounded-lg px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-semibold transition-all ${
               viewMode === m.id
                 ? 'bg-[#00F0FF] text-[#070A14] font-bold shadow'
                 : 'text-[#94A3B8] hover:text-white'
             }`}
           >
             {m.icon}
-            <span className="hidden sm:inline">{m.label}</span>
+            <span className="hidden md:inline">{m.label}</span>
+            <span className="md:hidden">{m.shortLabel}</span>
           </button>
         ))}
       </div>
 
-      <div className="flex items-center gap-1.5">
+      {/* Desktop Actions */}
+      <div className="hidden lg:flex items-center gap-1.5">
         <button
-          onClick={onOpenPromptStudio}
+          onClick={onOpenHousePlans}
           className="flex items-center gap-1.5 rounded-lg border border-[#00F0FF]/40 bg-[#00F0FF]/15 px-2.5 py-1.5 text-xs font-bold text-[#00F0FF] hover:bg-[#00F0FF]/25"
         >
-          <Wand2 className="h-3.5 w-3.5" />
-          <span className="hidden md:inline">Prompt Studio</span>
+          <Building2 className="h-3.5 w-3.5" />
+          <span>3/4/5BHK &amp; Villas</span>
         </button>
 
         <button
@@ -111,7 +117,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           className="flex items-center gap-1.5 rounded-lg border border-[#1F2942] bg-[#111726] px-2.5 py-1.5 text-xs font-semibold text-[#CBD5E1] hover:border-[#00F0FF]"
         >
           <UploadCloud className="h-3.5 w-3.5 text-[#00F0FF]" />
-          <span className="hidden md:inline">Upload 2D</span>
+          <span>Upload 2D</span>
         </button>
 
         <button
@@ -119,7 +125,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           className="flex items-center gap-1.5 rounded-lg border border-[#1F2942] bg-[#111726] px-2.5 py-1.5 text-xs font-semibold text-[#CBD5E1] hover:border-[#00F0FF]"
         >
           <Armchair className="h-3.5 w-3.5" />
-          <span className="hidden xl:inline">Furniture</span>
+          <span>Furniture</span>
         </button>
 
         <button
@@ -127,7 +133,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           className="flex items-center gap-1.5 rounded-lg border border-[#1F2942] bg-[#111726] px-2.5 py-1.5 text-xs font-semibold text-[#CBD5E1] hover:border-[#00F0FF]"
         >
           <FileSpreadsheet className="h-3.5 w-3.5" />
-          <span className="hidden xl:inline">Schedule</span>
+          <span>Schedule</span>
         </button>
 
         <button
@@ -135,9 +141,68 @@ export const Navbar: React.FC<NavbarProps> = ({
           className="flex items-center gap-1.5 rounded-lg bg-[#10B981] px-3 py-1.5 text-xs font-bold text-[#070A14] hover:bg-[#34D399]"
         >
           <Download className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">Export</span>
+          <span>Export</span>
         </button>
       </div>
+
+      {/* Mobile Compact Action Button + Drawer */}
+      <div className="flex lg:hidden items-center gap-1.5">
+        <button
+          onClick={onOpenFurniture}
+          title="Place Furniture"
+          className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#1F2942] bg-[#111726] text-[#CBD5E1]"
+        >
+          <Armchair className="h-4 w-4" />
+        </button>
+        <button
+          onClick={() => setMobileMenuOpen((v) => !v)}
+          aria-label="Open menu"
+          className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#1F2942] bg-[#111726] text-[#00F0FF]"
+        >
+          {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+        </button>
+      </div>
+
+      {mobileMenuOpen && (
+        <div className="absolute right-2 top-14 z-50 w-56 rounded-2xl border border-[#1F2942] bg-[#0B101D]/98 p-2 shadow-2xl backdrop-blur-xl lg:hidden space-y-1">
+          <button
+            onClick={() => { setMobileMenuOpen(false); onOpenHousePlans(); }}
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-[#00F0FF] hover:bg-[#161F33]"
+          >
+            <Building2 className="h-4 w-4" /> 3/4/5BHK &amp; Villas
+          </button>
+          <button
+            onClick={() => { setMobileMenuOpen(false); onOpenUpload(); }}
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white hover:bg-[#161F33]"
+          >
+            <UploadCloud className="h-4 w-4 text-[#00F0FF]" /> Upload 2D Floor Plan
+          </button>
+          <button
+            onClick={() => { setMobileMenuOpen(false); onOpenFurniture(); }}
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white hover:bg-[#161F33]"
+          >
+            <Armchair className="h-4 w-4" /> Place Furniture
+          </button>
+          <button
+            onClick={() => { setMobileMenuOpen(false); onOpenSchedule(); }}
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-white hover:bg-[#161F33]"
+          >
+            <FileSpreadsheet className="h-4 w-4" /> Schedule &amp; Areas
+          </button>
+          <button
+            onClick={() => { setMobileMenuOpen(false); onOpenExport(); }}
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-[#10B981] hover:bg-[#161F33]"
+          >
+            <Download className="h-4 w-4" /> Export (GLB / OBJ / PDF)
+          </button>
+          <button
+            onClick={() => { setMobileMenuOpen(false); setCurrentPage('landing'); }}
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs text-[#94A3B8] hover:bg-[#161F33]"
+          >
+            <Home className="h-4 w-4" /> Back to Home
+          </button>
+        </div>
+      )}
     </header>
   );
 };

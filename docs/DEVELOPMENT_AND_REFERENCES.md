@@ -15,15 +15,13 @@
   4. **Atmospheric Lighting Modes:** Daylight, Golden Hour, and Night Interior modes with soft shadows and warm interior room lighting.
   5. **First-Person Walkthrough:** Eye-level WASD + mouse-look navigation inside the generated house, paired with an interactive 2D radar minimap.
 
-### Reference B: OpenArt — 15 AI Prompts for 2D, 3D & House Plans
-- **Source:** [Floor Plan Prompts: 15 AI Prompts for 2D, 3D & House Plans](https://openart.ai/blog/midjourney-prompts-for-floor-plan/)
-- **Key Prompt Engineering & Layout Patterns Adopted:**
-  1. **2D Architectural Floor Plan Prompts (Top-Down Orthographic):** Emphasize flat orthographic view, wall thickness, door swing arcs, labeled rooms with dimensions, north arrow, and `--no perspective view`.
-  2. **3D Cutaway Floor Plan Prompts (Isometric Dollhouse):** 45° aerial cutaway cross-section, furnished interiors, hardwood/tile material textures, soft realistic lighting, and architectural visualization cues.
-  3. **Comprehensive House & Site Plan Prompts:** Multi-level residential concepts, exterior materials, roof geometry, setbacks, driveway, and garden landscaping.
-  4. **Built-in AI Prompt Studio & Parametric Solver:** All 15 curated archetypes are integrated directly into 2builders so users can both:
-     - Generate an editable, dimensionally accurate, zero-overlap 2D + 3D house model immediately inside the studio, and
-     - Copy/export tailored AI prompts for external image generators (Midjourney / OpenArt / SDXL) and re-import the resulting 2D plan image back into 2builders for 3D conversion.
+### Reference B: MakeFloorPlan & FloorDesign.ai + Residential Archetypes
+- **Sources:** `makefloorplan.com/floor-plan-to-3d`, `floordesign.ai/floor-plan-to-3d`
+- **Key Capabilities Adopted:**
+  1. **1:1 Image-to-3D Conversion:** Upload a 2D floor plan image, isolate solid structural walls without hollowing them, bridge door/window gaps, classify openings, and extract closed rooms with starter furnishings.
+  2. **Residential Presets (3BHK, 4BHK, 5BHK & Luxury Villas):** Ready-to-edit 1-story and 2-story house plans defaulting to **imperial feet (`ft` / `sq ft`)**, **flat roof**, and **night lighting**.
+  3. **Night Sky, Moon & Per-Room Lighting:** Starry night sky with glowing moon and individual ON/OFF room light switches right inside the 3D house and Inspector.
+  4. **Mobile & Touch UI:** Stacked 2D/3D split view, touch-enabled 2D CAD canvas, mobile drawer menu, and collapsible bottom-sheet Inspector.
 
 ---
 
@@ -58,10 +56,9 @@ A primary failure mode in 2D-to-3D floor plan builders is overlapping geometry (
    - Tools: **Select/Drag**, **Draw Wall**, **Box Room** (4 non-overlapping mitered walls + floor room), **Add Door** (snap to wall, flip swing), **Add Window** (snap to wall), **Add Stair**, **Add Column**, **Measure**, **Calibrate**.
    - Live collision highlighting if an opening or furniture piece would overlap an existing element.
    - Multi-level Undo/Redo and named revision checkpoints.
-3. **AI Prompt Studio & House Plan Generator:**
-   - Guided 15-template library (2D Plans, 3D Cutaways, Full House & Site Plans) inspired by the OpenArt floor plan prompt guide.
-   - Configurable parameters (plot width/depth, target area, bedrooms, bathrooms, architectural style, roof type, orientation).
-   - Generates 3 conflict-free candidate house layouts with room area schedules + copyable Midjourney/OpenArt prompts.
+3. **3BHK, 4BHK, 5BHK & Villas Generator (`HousePlansModal`):**
+   - Preset cards and customizable generator for 3BHK, 4BHK, 5BHK (2-story), Courtyard Luxury Villa, and 2-Story Estate Villa (`ft` default, flat/gable/hip/shed roofs).
+   - Generates 3 conflict-free candidate variations with room area schedules.
 
 ### 3.2 Realistic 3D House Model & Property Explorer
 1. **Procedural PBR Canvas Textures (Zero External Asset Dependencies):**

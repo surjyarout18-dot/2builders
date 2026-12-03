@@ -36,7 +36,7 @@ export const UploadPlanModal: React.FC<{ isOpen: boolean; onClose: () => void }>
     } catch {
       setStatus('Backend unavailable — loading editable parametric house template with your underlay...');
       setTimeout(() => {
-        loadSamplePlan('villa');
+        loadSamplePlan('3bhk');
         setCurrentPage('studio');
         setLoading(false);
         onClose();

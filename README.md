@@ -9,11 +9,12 @@ An open, browser-based **2D Floor Plan to Realistic 3D House Builder & Property 
 - **2D Floor Plan Image → 3D House:** Upload any 2D floor plan image (`PNG`, `JPG`, `WEBP`). OpenCV extracts structural walls, bridges doorway/window gaps, classifies openings, discovers closed rooms, and maps everything **1:1** with your uploaded underlay.
 - **Strict Zero-Overlap Geometry Engine:** Enforces non-overlapping walls (collinear merging, X-crossing splitting, flush L-corner & T-junction miter trimming), non-overlapping doors/windows along host walls, non-overlapping room slabs, and collision-checked furniture placement.
 - **Interactive 2D CAD Editor:** Draw walls, box rooms, doors, windows, stairs, and columns with `0.25m` grid snapping, live dimension readouts, 2-point scale calibration (`m` / `ft`), undo/redo, and drag-to-move furniture.
-- **3D House Explorer & Cutaway Dollhouse:** Toggle Cutaway walls (with dark architectural top caps) vs Full-Height walls, switch Gable / Hip / Shed / Flat roofs, explore room-by-room, switch stories, and cycle Morning / Studio Day / Golden Hour / Night lighting.
+- **3D House Explorer & Cutaway Dollhouse:** Defaults to **imperial feet (`ft` / `sq ft`)**, **Flat Roof**, and **Night Sky** with stars, glowing moon, and warm interior lights. Toggle Cutaway walls vs Full-Height walls, switch Flat / Gable / Hip / Shed roofs, explore room-by-room, switch stories, and toggle **individual room lights ON/OFF** directly from any room pill or the Inspector.
 - **Doorway-Aware Walkthrough & Tap-to-Navigate:** Walk smoothly from room to room through open doorways (`WASD` / Arrow keys + mouse drag), or tap any 3D room floor or the 2D **Tap Map** to pathfind through doorways automatically.
 - **Interactive Room Furniture Placement:** Place 12 procedural 3D furniture pieces directly inside rooms in 2D or 3D (with `R` to rotate and live green/red overlap checking), or click **Auto-Furnish Room**.
 - **Human-Robo Home Companion:** An articulated humanoid robo companion (`Home Robo`) walks naturally through doorways between rooms as you tap-to-navigate or explore the home.
-- **15 AI Floor Plan Prompt Templates:** Built-in Prompt Studio covering **2D Architectural Floor Plans**, **3D Cutaway Plans**, and **House & Site Plans** with copyable prompts and 3-candidate parametric 3D generation.
+- **3BHK, 4BHK, 5BHK & Luxury Villas:** Built-in ready-to-edit 1-story and 2-story house presets and parametric generator.
+- **Mobile & Touch Ready UI:** Stacked 2D/3D split layout on phones, touch-enabled 2D CAD canvas, mobile menu drawer, and collapsible bottom-sheet Controls panel.
 - **Free Unwatermarked Exports:** Export `.glb`, `.obj`, `.dxf`, `.svg`, `.pdf`, and `.json`.
 
 ---
@@ -23,8 +24,8 @@ An open, browser-based **2D Floor Plan to Realistic 3D House Builder & Property 
 ```
   1. Start / Input
      ├── Upload 2D Floor Plan Image (PNG / JPG / WEBP)
-     ├── Pick a Sample House (2BR Villa / 2-Story House / Studio Loft)
-     └── Or Open "15 AI Floor Plan Prompts" Studio -> Generate 3 House Models
+     ├── Pick a House Preset (3BHK / 4BHK / 5BHK / Luxury Villa)
+     └── Or Open "3BHK / 4BHK / 5BHK & Villas" -> Generate 3 Variations
              │
              ▼
   2. CV Vectorization & Zero-Overlap Solver
@@ -76,7 +77,7 @@ An open, browser-based **2D Floor Plan to Realistic 3D House Builder & Property 
 │   │   │   ├── opening_detector.py        # Door swing & window classification
 │   │   │   ├── room_detector.py           # Shapely unary_union + polygonize rooms
 │   │   │   ├── pipeline.py                # 1:1 image-to-3D pipeline + starter staging
-│   │   │   └── layout_generator.py        # 15 prompt templates + 3-candidate generator
+│   │   │   └── layout_generator.py        # 3BHK/4BHK/5BHK/Villa parametric generator
 │   │   └── geometry_engine/
 │   │       ├── overlap_solver.py          # Zero-overlap wall/opening/room/furniture solver
 │   │       ├── mesh_generator.py          # Watertight 3D wall & floor triangulation
@@ -94,7 +95,7 @@ An open, browser-based **2D Floor Plan to Realistic 3D House Builder & Property 
 │   │   │   ├── canvas2d/                  # 2D CAD Editor, Toolbar & Scale Calibration
 │   │   │   ├── viewer3d/                  # R3F 3D House, Walkthrough, Robo & Tap Map
 │   │   │   ├── furniture/                 # 12-item Room Furniture Catalog & 3D meshes
-│   │   │   ├── generator/                 # 15 AI Floor Plan Prompt Studio
+│   │   │   ├── generator/                 # 3BHK / 4BHK / 5BHK & Villa Plans Modal
 │   │   │   ├── dashboard/                 # 2D Floor Plan Upload modal
 │   │   │   ├── inspector/                 # Wall/Door/Window/Room/Roof inspector
 │   │   │   ├── floors/                    # Multi-story switcher
@@ -178,8 +179,8 @@ npm run build
 | `/api/v1/health` | `GET` | Service health check |
 | `/api/v1/analyze-upload` | `POST` | Stateless multipart 2D floor plan image → zero-overlap 3D model |
 | `/api/v1/validate-geometry` | `POST` | Runs the zero-overlap solver on any model JSON |
-| `/api/v1/prompt-templates` | `GET` | Returns the 15 curated 2D, 3D cutaway & house plan prompts |
-| `/api/v1/generate-plan` | `POST` | Generates 3 zero-overlap candidate house plans |
+| `/api/v1/house-presets` | `GET` | Returns 3BHK, 4BHK, 5BHK & Villa preset specifications |
+| `/api/v1/generate-plan` | `POST` | Generates 3 zero-overlap candidate house variations |
 | `/api/v1/export/glb` | `POST` | Streams binary `.glb` 3D model |
 | `/api/v1/export/obj` | `POST` | Streams Wavefront `.obj` mesh |
 

@@ -35,7 +35,7 @@ export const WalkthroughMinimap: React.FC = () => {
     return (
       <button
         onClick={() => setExpanded(true)}
-        className="absolute bottom-4 right-4 z-20 flex items-center gap-1.5 rounded-xl border border-[#1F2942] bg-[#070A14]/90 px-3 py-1.5 font-mono text-[11px] font-semibold text-[#00F0FF] shadow-xl backdrop-blur-xl hover:border-[#00F0FF]"
+        className="absolute bottom-14 md:bottom-4 right-3 md:right-4 z-20 flex items-center gap-1.5 rounded-xl border border-[#1F2942] bg-[#070A14]/90 px-3 py-1.5 font-mono text-[11px] font-semibold text-[#00F0FF] shadow-xl backdrop-blur-xl hover:border-[#00F0FF]"
       >
         <Compass className="h-3.5 w-3.5" />
         <span>Tap Map</span>

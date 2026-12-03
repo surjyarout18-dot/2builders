@@ -58,13 +58,13 @@ export const Toolbar2D: React.FC<Toolbar2DProps> = ({
   ];
 
   return (
-    <div className="absolute left-3 top-3 z-20 flex flex-wrap items-center gap-1 rounded-xl border border-[#1F2942] bg-[#0B101D]/92 p-1.5 shadow-xl backdrop-blur-md">
+    <div className="absolute left-2 sm:left-3 top-2 sm:top-3 z-20 flex max-w-[calc(100%-16px)] items-center gap-1 overflow-x-auto scrollbar-none rounded-xl border border-[#1F2942] bg-[#0B101D]/92 p-1 sm:p-1.5 shadow-xl backdrop-blur-md">
       {tools.map((t) => (
         <button
           key={t.id}
           onClick={() => setActiveTool(t.id)}
           title={t.label}
-          className={`flex h-8 w-8 items-center justify-center rounded-lg transition-all ${
+          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-all ${
             activeTool === t.id
               ? 'bg-[#00F0FF] text-[#070A14] font-bold shadow-md shadow-[#00F0FF]/20'
               : 'text-[#94A3B8] hover:bg-[#1F2942] hover:text-white'
@@ -74,12 +74,12 @@ export const Toolbar2D: React.FC<Toolbar2DProps> = ({
         </button>
       ))}
 
-      <div className="mx-0.5 h-5 w-[1px] bg-[#1F2942]" />
+      <div className="mx-0.5 h-5 w-[1px] shrink-0 bg-[#1F2942]" />
 
       <button
         onClick={onToggleSnap}
-        title={snapToGrid ? 'Grid Snap ON (0.25m)' : 'Grid Snap OFF'}
-        className={`flex h-8 w-8 items-center justify-center rounded-lg transition-all ${
+        title={snapToGrid ? 'Grid Snap ON' : 'Grid Snap OFF'}
+        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-all ${
           snapToGrid ? 'bg-[#00F0FF]/15 text-[#00F0FF]' : 'text-[#94A3B8] hover:bg-[#1F2942]'
         }`}
       >
@@ -88,8 +88,8 @@ export const Toolbar2D: React.FC<Toolbar2DProps> = ({
 
       <button
         onClick={onOpenCalibration}
-        title="Calibrate Floor Plan Scale"
-        className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[#00F0FF] hover:bg-[#00F0FF]/10"
+        title="Calibrate Scale"
+        className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[#00F0FF] hover:bg-[#00F0FF]/10"
       >
         <Scale className="h-3.5 w-3.5" />
         <span className="hidden md:inline">Scale</span>
@@ -99,7 +99,7 @@ export const Toolbar2D: React.FC<Toolbar2DProps> = ({
         <button
           onClick={toggleShowUnderlay}
           title={showUnderlay ? 'Hide Underlay Plan' : 'Show Underlay Plan'}
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#1F2942] hover:text-white"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#1F2942] hover:text-white"
         >
           {showUnderlay ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
         </button>
@@ -107,20 +107,20 @@ export const Toolbar2D: React.FC<Toolbar2DProps> = ({
 
       <button
         onClick={() => solveAllOverlaps()}
-        title="Run Zero-Overlap Geometry Solver"
-        className="flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[#10B981] hover:bg-[#10B981]/10"
+        title="Enforce Zero-Overlap"
+        className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[#10B981] hover:bg-[#10B981]/10"
       >
         <ShieldCheck className="h-3.5 w-3.5" />
         <span className="hidden lg:inline">No-Overlap</span>
       </button>
 
-      <div className="mx-0.5 h-5 w-[1px] bg-[#1F2942]" />
+      <div className="mx-0.5 h-5 w-[1px] shrink-0 bg-[#1F2942]" />
 
       <button
         onClick={undo}
         disabled={historyIndex <= 0}
         title="Undo"
-        className="flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#1F2942] disabled:opacity-30"
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#1F2942] disabled:opacity-30"
       >
         <Undo2 className="h-4 w-4" />
       </button>
@@ -128,14 +128,14 @@ export const Toolbar2D: React.FC<Toolbar2DProps> = ({
         onClick={redo}
         disabled={historyIndex >= history.length - 1}
         title="Redo"
-        className="flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#1F2942] disabled:opacity-30"
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#1F2942] disabled:opacity-30"
       >
         <Redo2 className="h-4 w-4" />
       </button>
       <button
         onClick={onResetView}
         title="Center View"
-        className="flex h-8 w-8 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#1F2942] hover:text-white"
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#94A3B8] hover:bg-[#1F2942] hover:text-white"
       >
         <Maximize className="h-4 w-4" />
       </button>

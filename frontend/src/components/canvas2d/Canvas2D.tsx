@@ -480,17 +480,7 @@ export const Canvas2D: React.FC = () => {
     formatDist,
   ]);
 
-  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-
-    if (e.button === 1 || e.button === 2 || e.altKey) {
-      setIsPanning(true);
-      setLastMouse({ x: e.clientX, y: e.clientY });
-      return;
-    }
-
+  const handlePointerPress = (sx: number, sy: number, clientX: number, clientY: number) => {
     const pt = screenToWorld(sx, sy);
     const rawPt = screenToWorld(sx, sy, false);
     clearConflictMessage();
@@ -508,7 +498,7 @@ export const Canvas2D: React.FC = () => {
       if (win) { setSelectedEntity({ type: 'window', id: win.id }); return; }
 
       const furn = floor.furniture.find(
-        (f) => Math.abs(f.position.x - rawPt.x) < f.width / 2 + 0.2 && Math.abs(f.position.z - rawPt.z) < f.depth / 2 + 0.2
+        (f) => Math.abs(f.position.x - rawPt.x) < f.width / 2 + 0.25 && Math.abs(f.position.z - rawPt.z) < f.depth / 2 + 0.25
       );
       if (furn) {
         setSelectedEntity({ type: 'furniture', id: furn.id });
@@ -517,7 +507,7 @@ export const Canvas2D: React.FC = () => {
       }
 
       const wall = floor.walls.find(
-        (w) => pointToSegmentDist(rawPt.x, rawPt.z, w.start.x, w.start.z, w.end.x, w.end.z).dist < 0.28
+        (w) => pointToSegmentDist(rawPt.x, rawPt.z, w.start.x, w.start.z, w.end.x, w.end.z).dist < 0.3
       );
       if (wall) { setSelectedEntity({ type: 'wall', id: wall.id }); return; }
 
@@ -526,7 +516,7 @@ export const Canvas2D: React.FC = () => {
 
       setSelectedEntity({ type: null, id: null });
       setIsPanning(true);
-      setLastMouse({ x: e.clientX, y: e.clientY });
+      setLastMouse({ x: clientX, y: clientY });
       return;
     }
 
@@ -555,19 +545,48 @@ export const Canvas2D: React.FC = () => {
     }
   };
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const handlePointerDrag = (sx: number, sy: number, clientX: number, clientY: number) => {
     if (isPanning) {
-      setPan((p) => ({ x: p.x + e.clientX - lastMouse.x, y: p.y + e.clientY - lastMouse.y }));
-      setLastMouse({ x: e.clientX, y: e.clientY });
+      setPan((p) => ({ x: p.x + clientX - lastMouse.x, y: p.y + clientY - lastMouse.y }));
+      setLastMouse({ x: clientX, y: clientY });
       return;
     }
-    const rect = e.currentTarget.getBoundingClientRect();
-    const worldPt = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+    const worldPt = screenToWorld(sx, sy);
     setCursorWorld(worldPt);
-
     if (draggingFurnitureId) {
       moveFurniturePosition(draggingFurnitureId, worldPt);
     }
+  };
+
+  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    if (e.button === 1 || e.button === 2 || e.altKey) {
+      setIsPanning(true);
+      setLastMouse({ x: e.clientX, y: e.clientY });
+      return;
+    }
+    handlePointerPress(sx, sy, e.clientX, e.clientY);
+  };
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    handlePointerDrag(e.clientX - rect.left, e.clientY - rect.top, e.clientX, e.clientY);
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const rect = e.currentTarget.getBoundingClientRect();
+    handlePointerPress(t.clientX - rect.left, t.clientY - rect.top, t.clientX, t.clientY);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLCanvasElement>) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const rect = e.currentTarget.getBoundingClientRect();
+    handlePointerDrag(t.clientX - rect.left, t.clientY - rect.top, t.clientX, t.clientY);
   };
 
   const handleMouseUp = () => {
@@ -595,7 +614,7 @@ export const Canvas2D: React.FC = () => {
       {pendingFurniture && (
         <div className="absolute left-3 top-14 z-30 flex items-center gap-2 rounded-xl border border-[#00F0FF]/50 bg-[#070A14]/92 px-3 py-1.5 text-xs text-white shadow-xl backdrop-blur-md">
           <span>
-            Click room to place <strong className="text-[#00F0FF]">{pendingFurniture.name}</strong>
+            Tap room to place <strong className="text-[#00F0FF]">{pendingFurniture.name}</strong>
           </span>
           <button
             onClick={rotatePendingFurniture}
@@ -621,13 +640,16 @@ export const Canvas2D: React.FC = () => {
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleMouseUp}
         onWheel={handleWheel}
         onContextMenu={(e) => e.preventDefault()}
-        className="h-full w-full cursor-crosshair"
+        className="h-full w-full cursor-crosshair touch-none"
       />
 
-      <div className="absolute bottom-3 left-3 rounded-lg border border-[#1F2942] bg-[#0B101D]/85 px-2.5 py-1 font-mono text-[10px] text-[#94A3B8]">
-        X: {cursorWorld.x.toFixed(2)}m · Z: {cursorWorld.z.toFixed(2)}m · Zoom: {Math.round((zoom / 48) * 100)}%
+      <div className="absolute bottom-2 left-2 sm:bottom-3 sm:left-3 rounded-lg border border-[#1F2942] bg-[#0B101D]/85 px-2 py-1 font-mono text-[10px] text-[#94A3B8]">
+        X: {formatDist(cursorWorld.x)} · Z: {formatDist(cursorWorld.z)} · {Math.round((zoom / 48) * 100)}%
       </div>
 
       <CalibrationModal

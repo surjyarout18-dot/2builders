@@ -60,6 +60,7 @@ class RoomSchema(BaseModel):
     polygon: List[PointXZ] = Field(default_factory=list)
     floor_material: str = "hardwood_oak"
     wall_color: str = "#F8FAFC"
+    light_on: bool = True
 
 
 class FurnitureSchema(BaseModel):
@@ -120,10 +121,10 @@ class FloorSchema(BaseModel):
 
 class RoofSchema(BaseModel):
     """Parametric roof configuration."""
-    roof_type: Literal["gable", "hip", "shed", "flat"] = "gable"
-    pitch: float = 24.0
+    roof_type: Literal["gable", "hip", "shed", "flat"] = "flat"
+    pitch: float = 18.0
     overhang: float = 0.45
-    thickness: float = 0.16
+    thickness: float = 0.18
     material: str = "slate_shingle"
     visible: bool = False
 
@@ -166,9 +167,9 @@ class ArchitecturalModel(BaseModel):
     """Root canonical 2D/3D house model."""
     schema_version: str = "2.0"
     project_id: str = "house_01"
-    name: str = "Modern 2-Bedroom Residence"
-    units: str = "meters"
-    unit_system: Literal["metric", "imperial"] = "metric"
+    name: str = "3BHK Modern Residence"
+    units: str = "feet"
+    unit_system: Literal["metric", "imperial"] = "imperial"
     building: BuildingSchema = Field(default_factory=BuildingSchema)
     calibration: ScaleCalibrationSchema = Field(default_factory=ScaleCalibrationSchema)
     floors: List[FloorSchema] = Field(default_factory=lambda: [FloorSchema()])

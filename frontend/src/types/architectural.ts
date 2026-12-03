@@ -69,6 +69,7 @@ export interface Room {
   polygon: PointXZ[];
   floor_material: string;
   wall_color: string;
+  light_on?: boolean;
 }
 
 export interface FurnitureItem {
@@ -180,15 +181,17 @@ export interface SelectedEntity {
   id: string | null;
 }
 
-export interface PromptTemplate {
-  id: string;
-  category: '2D Floor Plan' | '3D Cutaway Plan' | 'House & Site Plan';
+export type HousePresetId = '3bhk' | '4bhk' | '5bhk' | 'villa_courtyard' | 'villa_estate';
+
+export interface HousePresetSpec {
+  id: HousePresetId;
   title: string;
+  subtitle: string;
   bedrooms: number;
   bathrooms: number;
-  area_sqm: number;
+  floors: number;
+  area_sqft: number;
   roof_type: RoofType;
-  prompt: string;
 }
 
 export interface OverlapReport {
